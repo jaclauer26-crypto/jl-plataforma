@@ -1,0 +1,19 @@
+# Backup diário do ambiente de teste. Publicar com: npx wrangler deploy -c backup-worker/wrangler.toml
+name = "jl-backup-teste"
+main = "src/index.ts"
+compatibility_date = "2025-09-01"
+
+[vars]
+AMBIENTE = "teste"
+
+[triggers]
+crons = ["0 6 * * *"] # 06:00 UTC = 03:00 em Brasília
+
+[[d1_databases]]
+binding = "DB"
+database_name = "jl-teste"
+database_id = "99c9da05-c476-48d7-bd8e-a1260d9551ee"
+
+[[r2_buckets]]
+binding = "ARQUIVOS"
+bucket_name = "jl-teste-arquivos"

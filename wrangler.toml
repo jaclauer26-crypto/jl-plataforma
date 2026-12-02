@@ -1,0 +1,28 @@
+# Projeto Cloudflare Pages do AMBIENTE DE TESTE.
+# Produção será um projeto separado (jl-plataforma), com banco e bucket próprios.
+name = "jl-plataforma-teste"
+pages_build_output_dir = "public"
+compatibility_date = "2025-09-01"
+
+[vars]
+AMBIENTE = "teste"
+# Exibe o código de acesso na tela enquanto não houver provedor de e-mail. Apenas no teste.
+MOSTRAR_CODIGO = "sim"
+# ADMIN_EMAILS (e-mails da administração) fica como segredo no painel da Cloudflare, fora do repositório.
+
+[[d1_databases]]
+binding = "DB"
+database_name = "jl-teste"
+database_id = "99c9da05-c476-48d7-bd8e-a1260d9551ee"
+migrations_dir = "migrations"
+
+# R2 (anexos e backups automáticos). Ative só depois de autorizar o R2 na conta Cloudflare
+# (o plano gratuito de 10 GB pode exigir cartão cadastrado). Sem R2, o sistema funciona e os anexos ficam desativados.
+# [[r2_buckets]]
+# binding = "ARQUIVOS"
+# bucket_name = "jl-teste-arquivos"
+
+# Segredos (não ficam neste arquivo; ADMIN_EMAILS também é cadastrado como segredo):
+#   npx wrangler pages secret put SEGREDO_SESSAO --project-name jl-plataforma-teste
+#   npx wrangler pages secret put CHAVE_ADMIN_TESTE --project-name jl-plataforma-teste
+# Opcionais: RESEND_API_KEY, EMAIL_REMETENTE, TURNSTILE_SECRET, ACCESS_EQUIPE, ACCESS_AUD

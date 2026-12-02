@@ -1,0 +1,23 @@
+{
+  "name": "jl-plataforma",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler pages dev public --port 8788 --r2 ARQUIVOS",
+    "db:local": "wrangler d1 migrations apply DB --local",
+    "db:teste": "wrangler d1 migrations apply DB --remote",
+    "test": "node --test tests/nucleo.test.mjs",
+    "test:api": "node --test tests/api.test.mjs",
+    "typecheck": "tsc --noEmit",
+    "deploy:teste": "wrangler pages deploy public --project-name jl-plataforma-teste --branch main"
+  },
+  "dependencies": {
+    "hono": "4.9.8"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "4.20251001.0",
+    "typescript": "5.9.2",
+    "wrangler": "4.40.0"
+  }
+}

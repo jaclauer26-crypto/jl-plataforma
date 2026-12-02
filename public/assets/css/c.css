@@ -1,0 +1,40 @@
+/* C · Estúdio digital — grafite, alto contraste, grade técnica, tipografia larga */
+:root { --f-disp: "Archivo", "Arial Black", system-ui, sans-serif; --f-body: "Archivo", "Segoe UI", system-ui, sans-serif; --f-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --bg: #1F2A2F; --sup: #28363C; --ink: #F5F3EE; --mut: #A9B6BA; --linha: #3A4A51; --acc: #8DB5BF; --acc-ink: #1F2A2F; --raio: 6px;
+  --ok: #6CC498; --at: #E2B34E; --al: #F08A80; color-scheme: dark; }
+body { background: linear-gradient(rgba(141, 181, 191, .06) 1px, transparent 1px) 0 0 / 100% 48px, linear-gradient(90deg, rgba(141, 181, 191, .06) 1px, transparent 1px) 0 0 / 48px 100%, var(--bg); }
+.proto-bar { background: #151D21; border-bottom: 1px solid var(--linha); }
+/* A marca fica sempre sobre placa marfim: o PNG não é alterado nem invertido */
+.logo { background: #F5F3EE; isolation: isolate; border-radius: 4px; }
+.logo-topo { width: 96px; }
+.logo-hero { width: min(100%, 420px); box-shadow: 0 0 0 1px var(--linha), 0 30px 60px -30px rgba(0, 0, 0, .7); }
+.display { font-weight: 800; font-stretch: 125%; font-variation-settings: "wdth" 125; letter-spacing: -.035em; line-height: .95; text-transform: lowercase; font-size: clamp(2.2rem, 6vw, 4.8rem); }
+.display em { font-style: normal; color: var(--acc); }
+.sobre { color: var(--acc); }
+.sobre::before { content: "// "; color: var(--mut); }
+.lead { color: #C9D3D6; }
+.fio path { stroke: var(--red); stroke-width: 1.5; }
+.btn { border-radius: var(--raio); font-family: var(--f-mono); font-weight: 600; text-transform: uppercase; letter-spacing: .06em; font-size: .82rem; }
+.btn-pri { background: var(--ink); color: var(--bg); }
+.btn-pri:hover { background: var(--red); color: #fff; }
+.btn-sec { border-color: var(--ink); }
+.btn-ter { border-color: var(--linha); }
+.passo-n { font: 800 2.4rem/1 var(--f-disp); font-variation-settings: "wdth" 125; color: transparent; -webkit-text-stroke: 1px var(--acc); }
+.serv { padding-inline: .75rem; }
+.serv-nome { font: 700 clamp(1.15rem, 2.2vw, 1.5rem)/1.2 var(--f-disp); font-variation-settings: "wdth" 112; letter-spacing: -.01em; }
+.serv-n { color: var(--acc); }
+.serv-check { border-color: var(--ink); border-radius: 4px; }
+.serv:has(input:checked) { background: rgba(141, 181, 191, .08); }
+input[type=text], input[type=email], textarea, select { background: #182226; color: var(--ink); border-color: var(--linha); }
+.opc span, .chip span { background: transparent; border-radius: var(--raio); font-family: var(--f-mono); font-size: .85rem; }
+.opc input:checked + span, .chip input:checked + span { background: var(--acc); color: var(--acc-ink); border-color: var(--acc); }
+.etapas li { border-radius: var(--raio); font-family: var(--f-mono); }
+.etapas li.atual { background: var(--acc); color: var(--acc-ink); border-color: var(--acc); }
+.ja-resp { background: rgba(141, 181, 191, .08); }
+.toast { background: #F5F3EE; color: #253238; }
+.sim { background: var(--red); color: #fff; }
+.proto-bar .sim { background: var(--red); color: #fff; }
+.kpis dd { font-weight: 800; font-variation-settings: "wdth" 125; letter-spacing: -.03em; }
+.res-valor { font-weight: 800; font-variation-settings: "wdth" 118; letter-spacing: -.03em; }
+.admin[data-modo=claro] .logo { box-shadow: none; }
+.cat-status strong { font-weight: 800; }
