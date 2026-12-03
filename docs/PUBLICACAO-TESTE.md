@@ -65,6 +65,7 @@ Zero Trust → Access → Applications → Add → Self-hosted → domínio `jl-
 Para exigir o Access também na API do painel, cadastre as variáveis `ACCESS_EQUIPE` e `ACCESS_AUD` (o AUD aparece na aplicação criada).
 
 ## Restaurar um backup
+Pelo painel (V01.1): Configurações → Backup → Restaurar a partir de arquivo. Alternativa por linha de comando:
 ```
 node tools/restaurar-backup.mjs backup.json > restaurar.sql
 npx wrangler d1 execute jl-teste --remote --file restaurar.sql
@@ -72,10 +73,19 @@ npx wrangler d1 execute jl-teste --remote --file restaurar.sql
 Faça primeiro num banco vazio de teste. O D1 também guarda pontos de restauração automáticos (Time Travel): `npx wrangler d1 time-travel info jl-teste`.
 
 ## Atualizar depois de mudanças
-```
-npm run db:teste        # só quando houver migração nova
-npm run deploy:teste
-```
+O ambiente de teste publica sozinho a cada push na branch `main` do GitHub (Cloudflare Pages ligado ao repositório).
+Ordem obrigatória quando houver migração nova:
+1. Baixar uma cópia (painel → Configurações → Backup → "Baixar cópia agora").
+2. Aplicar a migração no banco de teste (`npm run db:teste`). Migrações só acrescentam colunas e tabelas.
+3. Conferir as contagens (clientes, briefings, respostas) antes e depois.
+4. Mesclar na `main` (publicação automática em 1 a 2 minutos).
+
+### V01.1
+Migrações pendentes no banco de teste: `0003_v011_investimento.sql` e `0004_v011_gestao.sql`. A versão V01 continua funcionando com elas aplicadas.
+
+### Voltar à versão anterior
+- Código: Cloudflare → Workers e Pages → jl-plataforma-teste → Implantações → implantação anterior → "Reverter" (ou reverter a mesclagem no GitHub).
+- Dados: não é preciso desfazer as migrações. Se algum dado precisar voltar: painel → Configurações → Backup → Restaurar (valida o arquivo, guarda cópia preventiva e confere as contagens). O D1 guarda pontos de restauração por 30 dias (`npx wrangler d1 time-travel info jl-teste`).
 
 ## Desenvolvimento local (opcional)
 ```
@@ -83,5 +93,6 @@ npm run db:local
 cp .dev.vars.exemplo .dev.vars
 npm run dev             # http://localhost:8788
 npm test                # regras de negócio
-npm run test:api        # API completa (com o servidor local rodando)
+npm run test:api        # API da V01 (com o servidor local rodando)
+npm run test:v011       # API da V01.1 (rode separado do anterior: o limite de pedidos de código vale por e-mail)
 ```

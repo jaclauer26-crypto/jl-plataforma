@@ -170,3 +170,20 @@ test('limite de pedidos de código por e-mail', async () => {
   for (let i = 0; i < 6; i++) ultimo = await s.post('/api/auth/codigo', { email });
   assert.equal(ultimo.s, 429);
 });
+
+test('texto de ajuda da pergunta persiste (V01.1: geral.identidade_existente)', async () => {
+  const lista = (await adm.get('/api/admin/perguntas')).d.perguntas;
+  const p = lista.find(x => x.chave === 'geral.identidade_existente');
+  const ajuda = `Caso tenha apenas uma logomarca, selecione a segunda opção. (${sufixo})`;
+  const corpo = { ...p, ajuda, opcoes: p.opcoes, obrigatoria: !!p.obrigatoria, visivel_cliente: !!p.visivel_cliente, ativa: !!p.ativa };
+  const r = await adm.put(`/api/admin/perguntas/${p.id}`, corpo);
+  assert.equal(r.s, 200, JSON.stringify(r.d));
+  assert.equal(r.d.pergunta.ajuda, ajuda);                       // resposta relida do banco
+  assert.equal((await adm.get('/api/admin/perguntas')).d.perguntas.find(x => x.id === p.id).ajuda, ajuda);  // reabrir
+  const nova = sessao(); await nova.entrar(ADMIN);                // nova sessão
+  assert.equal((await nova.get('/api/admin/perguntas')).d.perguntas.find(x => x.id === p.id).ajuda, ajuda);
+  const bk = await nova.get('/api/admin/backup');                 // backup
+  assert.equal(bk.d.tabelas.perguntas.find(x => x.id === p.id).ajuda, ajuda);
+  const inexistente = await adm.put('/api/admin/perguntas/perg_nao_existe', corpo);
+  assert.equal(inexistente.s, 404);
+});
