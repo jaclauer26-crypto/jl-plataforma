@@ -9,6 +9,7 @@
     "db:teste": "wrangler d1 migrations apply DB --remote",
     "test": "node --test tests/nucleo.test.mjs",
     "test:api": "node --test tests/api.test.mjs",
+    "test:v011": "node --test tests/v011.test.mjs",
     "typecheck": "tsc --noEmit",
     "deploy:teste": "wrangler pages deploy public --project-name jl-plataforma-teste --branch main"
   },

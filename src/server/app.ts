@@ -318,7 +318,7 @@ adm.get('/resumo', async c => {
     ORDER BY CASE b.status WHEN 'em_analise' THEN 0 ELSE 1 END, COALESCE(b.enviado_em, b.atualizado_em) LIMIT 1`).first();
 
   const atencao: any[] = [];
-  if (novos) atencao.push({ nivel: 'alta', titulo: `${novos} briefing${novos > 1 ? 's' : ''} novo${novos > 1 ? 's' : ''}`, texto: `O mais antigo chegou em ${maisAntigo?.m}.`, data: maisAntigo?.m, link: '#/briefings?status=enviado', acao: 'Abrir' });
+  if (novos) atencao.push({ nivel: 'alta', titulo: `${novos} briefing${novos > 1 ? 's' : ''} novo${novos > 1 ? 's' : ''}`, texto: 'Aguardando sua análise. O mais antigo chegou', data: maisAntigo?.m, link: '#/briefings?status=enviado', acao: 'Abrir' });
   if (exclusoes) atencao.push({ nivel: 'media', titulo: `Pedido${exclusoes > 1 ? 's' : ''} de exclusão de dados`, texto: 'LGPD · prazo de 15 dias.', link: '#/clientes?situacao=exclusao', acao: 'Ver' });
   if (seguranca) atencao.push({ nivel: 'alta', titulo: 'Alerta de segurança', texto: `${seguranca} aviso${seguranca > 1 ? 's' : ''} não lido${seguranca > 1 ? 's' : ''}.`, link: '#/notificacoes', acao: 'Ver' });
   if (!c.env.ARQUIVOS) atencao.push({ nivel: 'media', titulo: 'Backup na nuvem desligado', texto: ultBackup ? 'Só cópia local. Último backup:' : 'Nenhum backup feito ainda.', data: ultBackup?.criado_em, link: '#/configuracoes/backup', acao: 'Ver' });
