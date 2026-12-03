@@ -225,7 +225,7 @@ function formPergunta(p, todas, cat) {
       <fieldset class="cc cc-largo" data-campo="categorias"><legend>Aparece em *</legend><div class="chips">${grupos.map(([s, n]) => `<label class="chip"><input type="checkbox" name="cats" value="${s}" ${p?.categorias.includes(s) ? 'checked' : ''}><span>${esc(n)}</span></label>`).join('')}</div></fieldset>
       <div class="cc" data-campo="secao"><label for="p-secao">Seção (opcional)</label><input id="p-secao" value="${esc(p?.secao ?? '')}"></div>
       <div class="cc" data-campo="ordem"><label for="p-ordem">Ordem</label><input id="p-ordem" inputmode="numeric" value="${p?.ordem ?? (Math.max(0, ...todas.map(x => x.ordem)) + 10)}"></div>
-      <div class="cc cc-largo" data-campo="ajuda"><label for="p-ajuda">Texto de ajuda</label><input id="p-ajuda" value="${esc(p?.ajuda ?? '')}" maxlength="500"></div>
+      <div class="cc cc-largo" data-campo="ajuda"><label for="p-ajuda">Explicação para o cliente (opcional)</label><input id="p-ajuda" value="${esc(p?.ajuda ?? '')}" maxlength="500"><p class="ajuda">Aparece em letra menor, logo abaixo da pergunta, para orientar o cliente.</p></div>
       <div class="cc cc-largo" data-campo="opcoes" id="box-opcoes"><label for="p-opcoes">Opções (uma por linha)</label><textarea id="p-opcoes" rows="5">${esc(opcoesParaTexto(p?.opcoes))}</textarea>
         <p class="ajuda">Para dar peso interno a uma opção: <code>Opção | pontos | horas</code>. O cliente vê só o texto.</p></div>
       <fieldset class="cc cc-largo" data-campo="condicao"><legend>Mostrar somente se</legend><div class="cond-linha">
