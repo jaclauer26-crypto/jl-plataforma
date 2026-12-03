@@ -253,7 +253,13 @@ function formPergunta(p, todas, cat) {
       obrigatoria: $('#p-obrig').checked, visivel_cliente: $('#p-vis').checked, ativa: $('#p-ativa').checked,
       impacto_complexidade: lerNumero($('#p-imp').value) || 0, impacto_horas: lerNumero($('#p-horas').value) || 0
     };
-    try { p ? await api('PUT', `/admin/perguntas/${p.id}`, body) : await api('POST', '/admin/perguntas', body); aviso('Pergunta salva. Publique uma nova versão para valer nos próximos briefings.'); location.hash = `#/perguntas?cat=${body.categorias[0]}`; }
+    try {
+      const r = p ? await api('PUT', `/admin/perguntas/${p.id}`, body) : await api('POST', '/admin/perguntas', body);
+      // Só confirma depois que o servidor devolve a pergunta relida do banco com o mesmo conteúdo.
+      const g = r?.pergunta;
+      if (!g || (g.ajuda ?? '') !== body.ajuda.trim() || g.rotulo !== body.rotulo.trim()) throw new Error('Não foi possível confirmar a gravação. Nada foi alterado; tente de novo.');
+      aviso('Pergunta salva. Publique uma nova versão para valer nos próximos briefings.'); location.hash = `#/perguntas?cat=${body.categorias[0]}`;
+    }
     catch (er) { mostrarErros(f, er.campos); aviso(er.message, 'erro'); }
   });
   $('#excluir', corpo)?.addEventListener('click', async () => { if (await confirmar('Mover a pergunta para a lixeira? Briefings já iniciados não mudam.', 'Mover')) { await api('DELETE', `/admin/perguntas/${p.id}`); location.hash = '#/perguntas'; } });

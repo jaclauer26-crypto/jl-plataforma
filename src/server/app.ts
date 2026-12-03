@@ -462,6 +462,14 @@ async function lerPergunta(c: C, d: any, idAtual?: string) {
     impacto_horas: Math.max(0, Math.min(500, Number(d.impacto_horas) || 0)), ativa: d.ativa === false ? 0 : 1
   };
 }
+// Relê a pergunta do banco e confere campo a campo: só confirma "salvo" se o que está gravado é o que foi enviado.
+async function perguntaGravada(c: C, id: string, enviado: Record<string, unknown>) {
+  const g: any = await c.env.DB.prepare('SELECT * FROM perguntas WHERE id = ?').bind(id).first();
+  if (!g) falha(500, 'A pergunta não foi encontrada após salvar. Tente de novo.');
+  const diverge = Object.keys(enviado).filter(k => (g[k] ?? null) !== (enviado[k] ?? null));
+  if (diverge.length) falha(500, `Gravação incompleta (${diverge.join(', ')}). Tente de novo.`);
+  return linhaPergunta(g);
+}
 adm.get('/perguntas', async c => {
   const rs = ((await c.env.DB.prepare('SELECT * FROM perguntas WHERE excluido_em IS NULL ORDER BY ordem').all()).results as any[]).map(linhaPergunta);
   const versoes = (await c.env.DB.prepare('SELECT id, numero, nota, publicada_em FROM questionario_versoes ORDER BY numero DESC LIMIT 20').all()).results as any[];
@@ -471,17 +479,19 @@ adm.get('/perguntas', async c => {
 adm.post('/perguntas', async c => {
   const p = await lerPergunta(c, await corpo(c));
   const id = novoId('perg'), t = agora();
-  await c.env.DB.prepare(`INSERT INTO perguntas (id, ${Object.keys(p).join(', ')}, criado_em, atualizado_em) VALUES (?, ${Object.keys(p).map(() => '?').join(', ')}, ?, ?)`).bind(id, ...Object.values(p), t, t).run();
+  const r = await c.env.DB.prepare(`INSERT INTO perguntas (id, ${Object.keys(p).join(', ')}, criado_em, atualizado_em) VALUES (?, ${Object.keys(p).map(() => '?').join(', ')}, ?, ?)`).bind(id, ...Object.values(p), t, t).run();
+  if (!r.meta?.changes) falha(500, 'A pergunta não foi gravada. Nada foi salvo; tente de novo.');
   await auditar(c, 'criar', 'pergunta', id, undefined, p);
-  return c.json({ id }, 201);
+  return c.json({ id, pergunta: await perguntaGravada(c, id, p) }, 201);
 });
 adm.put('/perguntas/:id', async c => {
   const antes: any = await c.env.DB.prepare('SELECT * FROM perguntas WHERE id = ? AND excluido_em IS NULL').bind(c.req.param('id')).first();
   if (!antes) falha(404, 'Pergunta não encontrada.');
   const p = await lerPergunta(c, await corpo(c), antes.id);
-  await c.env.DB.prepare(`UPDATE perguntas SET ${Object.keys(p).map(k => `${k} = ?`).join(', ')}, atualizado_em = ? WHERE id = ?`).bind(...Object.values(p), agora(), antes.id).run();
+  const r = await c.env.DB.prepare(`UPDATE perguntas SET ${Object.keys(p).map(k => `${k} = ?`).join(', ')}, atualizado_em = ? WHERE id = ? AND excluido_em IS NULL`).bind(...Object.values(p), agora(), antes.id).run();
+  if (!r.meta?.changes) falha(409, 'A pergunta não foi atualizada (pode ter sido excluída). Nada foi salvo.');
   await auditar(c, 'atualizar', 'pergunta', antes.id, antes, p);
-  return c.json({ ok: true });
+  return c.json({ ok: true, pergunta: await perguntaGravada(c, antes.id, p) });
 });
 adm.put('/perguntas-ordem', async c => {
   const d = await corpo(c);
