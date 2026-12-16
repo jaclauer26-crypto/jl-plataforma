@@ -72,6 +72,17 @@ export function btn(tipo, rotulo, { href, attrs = '', icone, submit = false, cls
     : `<button class="btn btn-${tipo} ${cls}" type="${submit ? 'submit' : 'button'}" ${attrs}>${conteudo}</button>`;
 }
 
+/* ---------- Pedidos de criação sem duplicar ----------
+   Cada pedido leva uma chave única. Se o mesmo pedido for repetido (clique duplo, conexão lenta, página recarregada),
+   a chave é a mesma e o servidor devolve o registro já criado. Pedido diferente (outro cliente ou serviços) gera chave nova. */
+export function chavePedido(nome, dados) {
+  const k = `jl-pedido-${nome}`, ass = JSON.stringify(dados);
+  let p = null; try { p = JSON.parse(sessionStorage.getItem(k) || 'null'); } catch { /* sem armazenamento: segue com chave nova */ }
+  if (!p || p.ass !== ass) { p = { ass, chave: (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`).replace(/[^A-Za-z0-9]/g, '').padEnd(24, '0') }; try { sessionStorage.setItem(k, JSON.stringify(p)); } catch { /* ignora */ } }
+  return p.chave;
+}
+export function fimPedido(nome) { try { sessionStorage.removeItem(`jl-pedido-${nome}`); } catch { /* ignora */ } }
+
 /* ---------- API ---------- */
 export class ErroApi extends Error {
   constructor(status, d) { super(d?.erro || 'Erro inesperado.'); this.status = status; this.campos = d?.campos || {}; }

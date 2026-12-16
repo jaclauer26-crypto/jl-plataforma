@@ -7,5 +7,12 @@
   Strict-Transport-Security: max-age=31536000
   X-Robots-Tag: noindex, nofollow, noarchive
 
-/assets/*
+/assets/img/*
   Cache-Control: public, max-age=3600
+
+# Código e estilos: o navegador sempre confere se há versão nova (evita usar código antigo depois de uma correção).
+/assets/js/*
+  Cache-Control: no-cache
+
+/assets/css/*
+  Cache-Control: no-cache

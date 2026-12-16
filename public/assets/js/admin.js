@@ -1,4 +1,4 @@
-import { $, $$, esc, api, aviso, mostrarErros, confirmar, dialogo, brl, brlSem, num, data, dataHora, quando, lerNumero, pc, I, btn, roteador, consulta, telaEntrar, copiar, baixarJson,
+import { $, $$, esc, api, chavePedido, fimPedido, aviso, mostrarErros, confirmar, dialogo, brl, brlSem, num, data, dataHora, quando, lerNumero, pc, I, btn, roteador, consulta, telaEntrar, copiar, baixarJson,
   marcarAmbiente, desenharMarca, acompanharLargura, contar, sparkline, posicionarAbas, reduzMovimento, vigiar, marcarSujo, iniciais, compacto } from './ui.js';
 import { calcular, validarCalculo, montarEtapas, avaliarCondicao, validarResposta } from './nucleo.js';
 import { campo, lerCampo, formatar, ligarEtapa } from './formulario.js';
@@ -319,9 +319,10 @@ async function novoBriefing() {
     const body = { categorias: $$('input[name=cats]:checked', f).map(i => i.value) };
     if (modo === 'existente') body.cliente_id = $('#n-cliente').value;
     else body.novo_cliente = { nome: $('#n-nome').value, empresa: $('#n-empresa').value, email: $('#n-email').value, whatsapp: $('#n-whats').value, ficticio: $('#n-fic').checked };
+    body.chave_criacao = chavePedido('novo-briefing', body);
     try {
       const r = await api('POST', '/admin/briefings', body);
-      marcarSujo(false); catCache = null;
+      fimPedido('novo-briefing'); marcarSujo(false); catCache = null;
       if (depois === 'link') {
         try { await mostrarLink(await api('POST', `/admin/briefings/${r.id}/link`, {}), 'Link para o cliente preencher', 'Envie este link ao cliente (WhatsApp ou e-mail). Uso único, vale por 7 dias; o cliente aceita a política de privacidade ao entrar.'); }
         catch (er) { aviso(`Briefing criado, mas o link não foi gerado: ${er.message}`, 'erro'); }

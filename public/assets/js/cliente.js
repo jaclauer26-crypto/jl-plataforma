@@ -1,5 +1,5 @@
 // Área do cliente: entrada, acesso por link, projetos, escolha de serviços, briefing em etapas e meus dados.
-import { $, $$, esc, api, aviso, mostrarErros, confirmar, data, dataHora, roteador, telaEntrar, baixarJson, marcarAmbiente, desenharMarca, acompanharLargura, btn, I, iniciais, reduzMovimento } from './ui.js';
+import { $, $$, esc, api, chavePedido, fimPedido, aviso, mostrarErros, confirmar, data, dataHora, roteador, telaEntrar, baixarJson, marcarAmbiente, desenharMarca, acompanharLargura, btn, I, iniciais, reduzMovimento } from './ui.js';
 import { montarEtapas, avaliarCondicao, validarResposta } from './nucleo.js';
 import { campo, lerCampo, formatar } from './formulario.js';
 
@@ -121,12 +121,15 @@ async function novo() {
     </form>`;
   const f = $('#f-serv');
   f.addEventListener('change', () => { const n = $$('input:checked', f).length; $('#cont').textContent = n ? `${n} ${n > 1 ? 'serviços selecionados' : 'serviço selecionado'}` : 'Selecione pelo menos um serviço'; });
+  let criando = false;
   f.addEventListener('submit', async e => {
     e.preventDefault();
+    if (criando) return; // evita dois pedidos com clique duplo ou Enter repetido
     const categorias = $$('input:checked', f).map(i => i.value);
     if (!categorias.length) return aviso('Selecione pelo menos um serviço.', 'erro');
+    criando = true;
     const b = e.submitter; if (b) b.disabled = true;
-    try { const r = await api('POST', '/cliente/briefings', { categorias }); location.hash = `#/briefing/${r.id}`; } catch (er) { aviso(er.message, 'erro'); if (b) b.disabled = false; }
+    try { const r = await api('POST', '/cliente/briefings', { categorias, chave_criacao: chavePedido('novo-briefing', { categorias }) }); fimPedido('novo-briefing'); location.hash = `#/briefing/${r.id}`; } catch (er) { criando = false; aviso(er.message, 'erro'); if (b) b.disabled = false; }
   });
 }
 
