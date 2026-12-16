@@ -1,6 +1,6 @@
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import type { Next } from 'hono';
-import { type C, type Env, type Usuario, agora, novoId, sha256, tokenAleatorio, iguaisTempoConstante, falha, ip, adminsDe, auditar, texto, notificar } from './util';
+import { type C, type Env, type Usuario, agora, novoId, sha256, tokenAleatorio, iguaisTempoConstante, falha, ip, adminsDe, adminCodigoNaTela, auditar, texto, notificar } from './util';
 
 const COOKIE = 'jl_sessao';
 const CODIGO_MIN = 10;          // validade do código em minutos
@@ -69,7 +69,8 @@ export async function pedirCodigo(c: C) {
   if (!enviado) {
     const ehAdmin = adminsDe(c.env).includes(email);
     // Sem e-mail configurado: a administração entra com a chave de teste (segredo do Cloudflare), nunca com código exibido na tela.
-    if (ehAdmin && c.env.CHAVE_ADMIN_TESTE) resp.chaveAdmin = true;
+    if (ehAdmin && adminCodigoNaTela(c.env)) resp.codigoTeste = codigo;
+    else if (ehAdmin && c.env.CHAVE_ADMIN_TESTE) resp.chaveAdmin = true;
     else if (!ehAdmin && c.env.AMBIENTE === 'teste' && c.env.MOSTRAR_CODIGO === 'sim') resp.codigoTeste = codigo;
     else falha(503, 'O envio de e-mail ainda não está configurado.');
   }
@@ -79,7 +80,7 @@ export async function pedirCodigo(c: C) {
 export async function verificarCodigo(c: C) {
   const b: any = await c.req.json().catch(() => ({}));
   const email = String(b.email || '').trim().toLowerCase();
-  const usaChave = !c.env.RESEND_API_KEY && !!c.env.CHAVE_ADMIN_TESTE && adminsDe(c.env).includes(email);
+  const usaChave = !c.env.RESEND_API_KEY && !!c.env.CHAVE_ADMIN_TESTE && adminsDe(c.env).includes(email) && !adminCodigoNaTela(c.env);
   const codigo = usaChave ? String(b.codigo || '').trim() : String(b.codigo || '').replace(/\D/g, '');
   if (!emailValido(email) || (!usaChave && codigo.length !== 6)) falha(400, 'Informe o e-mail e o código de 6 dígitos.');
   const reg: any = await c.env.DB.prepare('SELECT * FROM codigos_login WHERE email = ? AND usado_em IS NULL ORDER BY criado_em DESC LIMIT 1').bind(email).first();
