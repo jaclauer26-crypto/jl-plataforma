@@ -120,13 +120,24 @@ cli.post('/briefings', async c => {
 });
 
 cli.get('/briefings/:id', async c => {
-  const b = await meuBriefing(c, c.req.param('id'));
-  const perg = (await snapshot(c, b.versao_id)).filter((p: any) => p.visivel_cliente).map(paraCliente);
-  const anexos = (await c.env.DB.prepare('SELECT id, nome, tipo, tamanho, chave_pergunta, criado_em FROM anexos WHERE briefing_id = ? AND excluido_em IS NULL ORDER BY criado_em').bind(b.id).all()).results;
-  const cats = (await categoriasTodas(c)).map(x => ({ slug: x.slug, nome: x.nome, ordem: x.ordem }));
+  // Uma única ida ao banco; tudo filtrado pelo cliente da sessão.
+  const DB = c.env.DB, id = c.req.param('id'), dono = c.get('usuario').cliente_id;
+  const meu = 'briefing_id = (SELECT id FROM briefings WHERE id = ?1 AND cliente_id = ?2 AND excluido_em IS NULL)';
+  const [rb, rv, ranx, rcat, rresp] = await DB.batch([
+    DB.prepare('SELECT * FROM briefings WHERE id = ?1 AND cliente_id = ?2 AND excluido_em IS NULL').bind(id, dono),
+    DB.prepare('SELECT snapshot FROM questionario_versoes WHERE id = (SELECT versao_id FROM briefings WHERE id = ?1 AND cliente_id = ?2 AND excluido_em IS NULL)').bind(id, dono),
+    DB.prepare(`SELECT id, nome, tipo, tamanho, chave_pergunta, criado_em FROM anexos WHERE ${meu} AND excluido_em IS NULL ORDER BY criado_em`).bind(id, dono),
+    DB.prepare('SELECT slug, nome, ordem FROM categorias WHERE excluido_em IS NULL ORDER BY ordem'),
+    DB.prepare(`SELECT chave, valor FROM respostas WHERE ${meu}`).bind(id, dono)
+  ]);
+  const b: any = rb.results[0];
+  if (!b) falha(404, 'Briefing não encontrado.');
+  const perg = (json((rv.results[0] as any)?.snapshot, { perguntas: [] }).perguntas as any[]).filter((p: any) => p.visivel_cliente).map(paraCliente);
+  const anexos = ranx.results, cats = rcat.results;
+  const respostas = Object.fromEntries((rresp.results as any[]).map(r => [r.chave, json(r.valor)]));
   return c.json({
     briefing: { id: b.id, categorias: json(b.categorias, []), status: b.status, status_texto: statusCliente[b.status], etapa_atual: b.etapa_atual, enviado_em: b.enviado_em, atualizado_em: b.atualizado_em },
-    perguntas: perg, categorias: cats, respostas: await respostasDe(c, b.id), anexos
+    perguntas: perg, categorias: cats, respostas, anexos
   });
 });
 
@@ -542,16 +553,26 @@ async function briefingAdm(c: C, id: string) {
   return b;
 }
 adm.get('/briefings/:id', async c => {
-  const b: any = await c.env.DB.prepare('SELECT b.*, cl.nome cliente, cl.empresa, cl.email, cl.ficticio, cl.excluido_em cliente_excluido FROM briefings b JOIN clientes cl ON cl.id = b.cliente_id WHERE b.id = ?').bind(c.req.param('id')).first();
+  // Uma única ida ao banco (o banco fica longe do Brasil: cada consulta separada somava atraso).
+  const DB = c.env.DB, id = c.req.param('id'), daVersao = 'id = (SELECT versao_id FROM briefings WHERE id = ?1)';
+  const [rb, rv, rcat, rresp, ranx, ratual, rconf, rcalc] = await DB.batch([
+    DB.prepare('SELECT b.*, cl.nome cliente, cl.empresa, cl.email, cl.ficticio, cl.excluido_em cliente_excluido FROM briefings b JOIN clientes cl ON cl.id = b.cliente_id WHERE b.id = ?1').bind(id),
+    DB.prepare(`SELECT snapshot, numero FROM questionario_versoes WHERE ${daVersao}`).bind(id),
+    DB.prepare('SELECT * FROM categorias WHERE excluido_em IS NULL ORDER BY ordem'),
+    DB.prepare('SELECT chave, valor FROM respostas WHERE briefing_id = ?1').bind(id),
+    DB.prepare('SELECT id, nome, tipo, tamanho, chave_pergunta, criado_em FROM anexos WHERE briefing_id = ?1 AND excluido_em IS NULL').bind(id),
+    DB.prepare('SELECT numero FROM questionario_versoes ORDER BY numero DESC LIMIT 1'),
+    DB.prepare('SELECT chave, valor FROM configuracoes'),
+    DB.prepare('SELECT id, titulo, resultado, criado_em FROM calculos WHERE briefing_id = ?1 AND excluido_em IS NULL ORDER BY criado_em DESC').bind(id)
+  ]);
+  const b: any = rb.results[0];
   if (!b) falha(404, 'Briefing não encontrado.');
-  const perg = await snapshot(c, b.versao_id);
-  const cats = await categoriasTodas(c);
-  const etapas = montarEtapas(perg, json(b.categorias, []), cats);
-  const resp = Object.fromEntries(((await c.env.DB.prepare('SELECT chave, valor FROM respostas WHERE briefing_id = ?').bind(b.id).all()).results as any[]).map(r => [r.chave, json(r.valor)]));
-  const anexos = (await c.env.DB.prepare('SELECT id, nome, tipo, tamanho, chave_pergunta, criado_em FROM anexos WHERE briefing_id = ? AND excluido_em IS NULL').bind(b.id).all()).results;
-  const versao: any = await c.env.DB.prepare('SELECT numero FROM questionario_versoes WHERE id = ?').bind(b.versao_id).first();
-  const atual: any = await c.env.DB.prepare('SELECT numero FROM questionario_versoes ORDER BY numero DESC LIMIT 1').first();
-  const cf = await conf(c);
+  const versao: any = rv.results[0], atual: any = ratual.results[0];
+  const perg = json(versao?.snapshot, { perguntas: [] }).perguntas as any[];
+  const etapas = montarEtapas(perg, json(b.categorias, []), rcat.results as any[]);
+  const resp = Object.fromEntries((rresp.results as any[]).map(r => [r.chave, json(r.valor)]));
+  const anexos = ranx.results;
+  const cf = Object.fromEntries((rconf.results as any[]).map(r => [r.chave, json(r.valor)]));
   const calc = pontuar(etapas.flatMap((e: any) => e.perguntas), resp);
   const usadas = new Set(etapas.flatMap((e: any) => e.perguntas.map((p: any) => p.chave)));
   const porChave = new Map(perg.map((p: any) => [p.chave, p]));
@@ -562,18 +583,25 @@ adm.get('/briefings/:id', async c => {
     estimativa: { ...calc, complexidade: classificar(calc.pontos, cf.complexidade_limites) },
     etapas: etapas.map((e: any) => ({ id: e.id, nome: e.nome, perguntas: e.perguntas.filter((p: any) => avaliarCondicao(p.condicao, resp)).map((p: any) => ({ chave: p.chave, rotulo: p.rotulo, tipo: p.tipo, secao: p.secao, visivel_cliente: p.visivel_cliente, opcoes: p.opcoes, valor: resp[p.chave] ?? null })) })),
     outras, anexos,
-    calculos: (await c.env.DB.prepare('SELECT id, titulo, resultado, criado_em FROM calculos WHERE briefing_id = ? AND excluido_em IS NULL ORDER BY criado_em DESC').bind(b.id).all()).results.map((k: any) => ({ ...k, resultado: json(k.resultado) }))
+    calculos: (rcalc.results as any[]).map((k: any) => ({ ...k, resultado: json(k.resultado) }))
   });
 });
 // Formulário completo para a administração preencher em nome do cliente (inclui perguntas internas).
 adm.get('/briefings/:id/formulario', async c => {
-  const b = await briefingAdm(c, c.req.param('id'));
-  const cl: any = await c.env.DB.prepare('SELECT nome, empresa FROM clientes WHERE id = ?').bind(b.cliente_id).first();
-  const perg = (await snapshot(c, b.versao_id)).map((p: any) => ({ ...paraCliente(p), visivel_cliente: p.visivel_cliente }));
-  const versao: any = await c.env.DB.prepare('SELECT numero FROM questionario_versoes WHERE id = ?').bind(b.versao_id).first();
-  const resp = Object.fromEntries(((await c.env.DB.prepare('SELECT chave, valor FROM respostas WHERE briefing_id = ?').bind(b.id).all()).results as any[]).map(r => [r.chave, json(r.valor)]));
-  return c.json({ briefing: { id: b.id, status: b.status, categorias: json(b.categorias, []), etapa_atual: b.etapa_atual, versao: versao?.numero, cliente: cl?.nome, empresa: cl?.empresa, cliente_id: b.cliente_id },
-    perguntas: perg, categorias: (await categoriasTodas(c)).map(x => ({ slug: x.slug, nome: x.nome, ordem: x.ordem })), respostas: resp, anexos: [] });
+  const DB = c.env.DB, id = c.req.param('id');
+  const [rb, rv, rresp, rcat] = await DB.batch([
+    DB.prepare('SELECT b.*, cl.nome cliente, cl.empresa FROM briefings b LEFT JOIN clientes cl ON cl.id = b.cliente_id WHERE b.id = ?1 AND b.excluido_em IS NULL').bind(id),
+    DB.prepare('SELECT snapshot, numero FROM questionario_versoes WHERE id = (SELECT versao_id FROM briefings WHERE id = ?1)').bind(id),
+    DB.prepare('SELECT chave, valor FROM respostas WHERE briefing_id = ?1').bind(id),
+    DB.prepare('SELECT slug, nome, ordem FROM categorias WHERE excluido_em IS NULL ORDER BY ordem')
+  ]);
+  const b: any = rb.results[0];
+  if (!b) falha(404, 'Briefing não encontrado.');
+  const versao: any = rv.results[0];
+  const perg = (json(versao?.snapshot, { perguntas: [] }).perguntas as any[]).map((p: any) => ({ ...paraCliente(p), visivel_cliente: p.visivel_cliente }));
+  const resp = Object.fromEntries((rresp.results as any[]).map(r => [r.chave, json(r.valor)]));
+  return c.json({ briefing: { id: b.id, status: b.status, categorias: json(b.categorias, []), etapa_atual: b.etapa_atual, versao: versao?.numero, cliente: b.cliente, empresa: b.empresa, cliente_id: b.cliente_id },
+    perguntas: perg, categorias: rcat.results, respostas: resp, anexos: [] });
 });
 adm.put('/briefings/:id/respostas', async c => {
   const b = await briefingAdm(c, c.req.param('id'));
