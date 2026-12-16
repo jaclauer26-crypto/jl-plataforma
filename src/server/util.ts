@@ -6,6 +6,7 @@ export type Env = {
   AMBIENTE: string;               // 'teste' | 'producao'
   ADMIN_EMAILS: string;           // e-mails separados por vírgula
   SEGREDO_SESSAO: string;         // segredo longo e aleatório (secret)
+  ADMIN_CODIGO_NA_TELA_ATE?: string; // AAAA-MM-DD: até essa data, no teste, a administração vê o código na tela (sem chave)
   MOSTRAR_CODIGO?: string;        // 'sim' só no ambiente de teste, sem provedor de e-mail
   RESEND_API_KEY?: string;
   EMAIL_REMETENTE?: string;
@@ -75,3 +76,8 @@ export async function notificar(db: D1Database, tipo: string, titulo: string, te
     await db.prepare('INSERT INTO notificacoes (id, tipo, titulo, texto, link, criado_em) VALUES (?,?,?,?,?,?)').bind(novoId('ntf'), tipo, titulo, texto, link, agora()).run();
   } catch (e) { console.error('notificar', e); }
 }
+
+// Período de homologação: a administração entra com o código exibido na tela, como o cliente de teste.
+// Só no ambiente de teste, sem provedor de e-mail, e desliga sozinho depois da data definida no wrangler.toml.
+export const adminCodigoNaTela = (env: Env) => env.AMBIENTE === 'teste' && !env.RESEND_API_KEY && /^\d{4}-\d{2}-\d{2}$/.test(env.ADMIN_CODIGO_NA_TELA_ATE || '')
+  && new Date().toISOString().slice(0, 10) <= String(env.ADMIN_CODIGO_NA_TELA_ATE);
