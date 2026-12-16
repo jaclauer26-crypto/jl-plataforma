@@ -198,15 +198,29 @@ function formCliente(c) {
       </div>
       <div class="rodape-acao"><span>${c ? 'O consentimento LGPD só é registrado quando o próprio cliente aceita.' : 'O cliente aceita a política de privacidade no primeiro acesso.'}</span><div class="acoes">${btn('ter', 'Cancelar', { href: volta })}${btn('pri', 'Salvar cliente', { submit: true })}</div></div>
     </form>` });
-  const f = $('#f-cli', p); vigiar(f);
+  const f = $('#f-cli', p); vigiar(f); let salvando = false;
   f.addEventListener('submit', async e => {
     e.preventDefault();
     const body = Object.fromEntries([...CAMPOS_CLI.map(x => x[0]), 'observacoes_internas'].map(k => [k, $('#c-' + k).value]));
     body.ficticio = $('#c-ficticio').checked;
+    if (salvando) return; // evita dois pedidos com clique duplo ou Enter repetido
+    salvando = true; const bt = $$('.rodape-acao button', f); bt.forEach(x => { x.disabled = true; });
+    const criar = async confirmar => api('POST', '/admin/clientes', { ...body, chave_criacao: chavePedido('novo-cliente', body), ...(confirmar ? { confirmar_parecido: true } : {}) });
     try {
-      const r = c ? await api('PUT', `/admin/clientes/${c.id}`, body) : await api('POST', '/admin/clientes', body);
+      let r;
+      if (c) r = await api('PUT', `/admin/clientes/${c.id}`, body);
+      else {
+        try { r = await criar(false); }
+        catch (er) {
+          if (er.status !== 409 || !er.parecido) throw er;
+          if (!(await confirmar(`${er.message} Quer mesmo cadastrar outro cliente com esse nome?`, 'Cadastrar mesmo assim', { titulo: 'Cliente com o mesmo nome' }))) { marcarSujo(false); location.hash = `#/clientes/${er.parecido[0].id}`; return; }
+          r = await criar(true);
+        }
+        fimPedido('novo-cliente');
+      }
       marcarSujo(false); aviso('Cliente salvo.'); location.hash = `#/clientes/${c ? c.id : r.id}`;
     } catch (er) { mostrarErros(f, er.campos); aviso(er.message, 'erro'); }
+    finally { salvando = false; bt.forEach(x => { x.disabled = false; }); }
   });
 }
 const ACOES = { criar: 'Criado', atualizar: 'Alterado', excluir: 'Movido para a lixeira', restaurar: 'Restaurado', login: 'Entrou', enviar: 'Briefing enviado pelo cliente', concluir: 'Preenchimento concluído no painel', status: 'Situação alterada',

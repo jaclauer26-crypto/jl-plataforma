@@ -35,7 +35,7 @@ test('login da administração', async () => { assert.equal((await adm.entrar(AD
 
 test('cliente cadastrado pelo painel: consentimento pendente até o próprio cliente aceitar', async () => {
   const email = `cad-${sufixo}@teste.com`;
-  const c = await adm.post('/api/admin/clientes', { nome: 'Cliente Cadastrado', email });
+  const c = await adm.post('/api/admin/clientes', { nome: `Cliente Cadastrado ${sufixo}`, email });
   assert.equal(c.s, 201);
   assert.equal((await adm.get(`/api/admin/clientes/${c.d.id}`)).d.cliente.consentimento_em, null);
   assert.ok((await adm.get('/api/admin/clientes?situacao=consentimento')).d.some(x => x.id === c.d.id));
@@ -107,9 +107,9 @@ test('lixeira: briefing de cliente na lixeira só volta depois do cliente', asyn
 });
 
 test('acesso de teste: só cliente fictício, 30 minutos, uso único', async () => {
-  const real = await adm.post('/api/admin/clientes', { nome: 'Real', email: `real-${sufixo}@teste.com` });
+  const real = await adm.post('/api/admin/clientes', { nome: `Real ${sufixo}`, email: `real-${sufixo}@teste.com` });
   assert.equal((await adm.post(`/api/admin/clientes/${real.d.id}/acesso-teste`)).s, 400);
-  const fic = await adm.post('/api/admin/clientes', { nome: 'Fictício', email: `fic-${sufixo}@exemplo.com`, ficticio: true });
+  const fic = await adm.post('/api/admin/clientes', { nome: `Fictício ${sufixo}`, email: `fic-${sufixo}@exemplo.com`, ficticio: true });
   const l = await adm.post(`/api/admin/clientes/${fic.d.id}/acesso-teste`);
   assert.equal(l.s, 201);
   assert.equal(l.d.minutos, 30);
@@ -209,7 +209,7 @@ test('restauração em banco isolado: volta ao estado do backup, com cópia prev
 });
 
 test('criação sem duplicar: mesma chave nunca gera dois briefings nem dois clientes', async () => {
-  const c = await adm.post('/api/admin/clientes', { nome: 'Cliente Idem', email: `idem-${sufixo}@teste.com` });
+  const c = await adm.post('/api/admin/clientes', { nome: `Cliente Idem ${sufixo}`, email: `idem-${sufixo}@teste.com` });
   assert.equal(c.s, 201);
   const contar = async () => (await adm.get(`/api/admin/clientes/${c.d.id}`)).d.briefings.length;
   // 1) 8 pedidos simultâneos com a mesma chave (clique duplo, cliques rápidos): 1 registro só.
@@ -242,4 +242,24 @@ test('criação sem duplicar: mesma chave nunca gera dois briefings nem dois cli
   // 6) A chave de um cliente não serve para outro.
   const cli2 = sessao(); await cli2.entrar(`idem-cli2-${sufixo}@teste.com`, { nome: 'Cli Idem 2', consentimento: true });
   assert.equal((await cli2.post('/api/cliente/briefings', { categorias: ['sites'], chave_criacao: k3 })).s, 409);
+});
+
+test('cadastro de cliente sem duplicar: mesma chave e nome repetido', async () => {
+  const nome = `Teste ${sufixo} 2`, k = `t${sufixo}eeeeeeeeeeeeeeee`;
+  const busca = async () => [].concat((await adm.get(`/api/admin/clientes?busca=${encodeURIComponent(sufixo)}`)).d).filter(x => x.nome.replace(/\s/g, '').toLowerCase() === nome.replace(/\s/g, '').toLowerCase()).length;
+  // 6 pedidos simultâneos com a mesma chave (clique duplo, cliques rápidos, conexão lenta): 1 cliente.
+  const rs = await Promise.all(Array.from({ length: 6 }, () => adm.post('/api/admin/clientes', { nome, chave_criacao: k })));
+  assert.equal(new Set(rs.filter(r => r.d.id).map(r => r.d.id)).size, 1, JSON.stringify(rs.map(r => [r.s, r.d])));
+  // Reenvio da mesma requisição (página recarregada): mesmo cliente.
+  const de_novo = await adm.post('/api/admin/clientes', { nome, chave_criacao: k });
+  assert.equal(de_novo.s, 200); assert.equal(de_novo.d.id, rs.find(r => r.d.id).d.id);
+  assert.equal(await busca(), 1);
+  // Digitado de novo com outro espaçamento/maiúsculas: avisa e não cria.
+  const parecido = await adm.post('/api/admin/clientes', { nome: nome.replace(/ /g, '').toUpperCase(), chave_criacao: `t${sufixo}ffffffffffffffff` });
+  assert.equal(parecido.s, 409); assert.equal(parecido.d.parecido[0].id, de_novo.d.id);
+  assert.equal(await busca(), 1);
+  // Confirmado pela administração: cria (homônimo legítimo).
+  const conf = await adm.post('/api/admin/clientes', { nome: nome.replace(/ /g, ''), chave_criacao: `t${sufixo}ffffffffffffffff`, confirmar_parecido: true });
+  assert.equal(conf.s, 201);
+  assert.equal(await busca(), 2);
 });
