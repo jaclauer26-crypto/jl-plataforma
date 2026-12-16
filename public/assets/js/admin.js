@@ -312,7 +312,10 @@ async function novoBriefing() {
   let modo = pre || ordenados.length ? 'existente' : 'novo';
   const trocar = m => { modo = m; $$('[data-modo]', f).forEach(b => b.setAttribute('aria-selected', String(b.dataset.modo === m))); $('#m-existente').hidden = m !== 'existente'; $('#m-novo').hidden = m !== 'novo'; posicionarAbas($('.abas', f)); };
   $$('[data-modo]', f).forEach(b => b.addEventListener('click', () => trocar(b.dataset.modo))); trocar(modo);
+  let criando = false;
   const criar = async depois => {
+    if (criando) return; // evita criar dois briefings com clique duplo
+    criando = true; const botoes = $$('.rodape-acao button', f); botoes.forEach(b => { b.disabled = true; });
     const body = { categorias: $$('input[name=cats]:checked', f).map(i => i.value) };
     if (modo === 'existente') body.cliente_id = $('#n-cliente').value;
     else body.novo_cliente = { nome: $('#n-nome').value, empresa: $('#n-empresa').value, email: $('#n-email').value, whatsapp: $('#n-whats').value, ficticio: $('#n-fic').checked };
@@ -325,6 +328,7 @@ async function novoBriefing() {
         location.hash = `#/briefing/${r.id}`;
       } else location.hash = `#/briefings/${r.id}/preencher`;
     } catch (er) { mostrarErros(f, er.campos); aviso(er.message, 'erro'); }
+    finally { criando = false; botoes.forEach(b => { b.disabled = false; }); }
   };
   f.addEventListener('submit', e => { e.preventDefault(); criar('preencher'); });
   $('[data-depois="link"]', f).addEventListener('click', () => criar('link'));
