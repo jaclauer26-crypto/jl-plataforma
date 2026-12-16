@@ -207,3 +207,39 @@ test('restauração em banco isolado: volta ao estado do backup, com cópia prev
   assert.ok(est.d.registros.some(x => x.tipo === 'restauracao' && x.status === 'ok'));
   assert.ok(est.d.ultimo_ok);
 });
+
+test('criação sem duplicar: mesma chave nunca gera dois briefings nem dois clientes', async () => {
+  const c = await adm.post('/api/admin/clientes', { nome: 'Cliente Idem', email: `idem-${sufixo}@teste.com` });
+  assert.equal(c.s, 201);
+  const contar = async () => (await adm.get(`/api/admin/clientes/${c.d.id}`)).d.briefings.length;
+  // 1) 8 pedidos simultâneos com a mesma chave (clique duplo, cliques rápidos): 1 registro só.
+  const k1 = `t${sufixo}aaaaaaaaaaaaaaaa`;
+  const rs = await Promise.all(Array.from({ length: 8 }, () => adm.post('/api/admin/briefings', { cliente_id: c.d.id, categorias: ['sites'], chave_criacao: k1 })));
+  assert.ok(rs.every(r => r.s === 201 || r.s === 200), JSON.stringify(rs.map(r => r.s)));
+  assert.equal(new Set(rs.map(r => r.d.id)).size, 1);
+  assert.equal(await contar(), 1);
+  // 2) Reenvio da mesma requisição depois (conexão lenta / página recarregada): devolve o mesmo briefing.
+  const de_novo = await adm.post('/api/admin/briefings', { cliente_id: c.d.id, categorias: ['sites'], chave_criacao: k1 });
+  assert.equal(de_novo.s, 200); assert.equal(de_novo.d.id, rs[0].d.id); assert.equal(de_novo.d.repetido, true);
+  assert.equal(await contar(), 1);
+  // 3) Briefing distinto para o mesmo cliente (chave nova): permitido.
+  const outro = await adm.post('/api/admin/briefings', { cliente_id: c.d.id, categorias: ['sites'], chave_criacao: `t${sufixo}bbbbbbbbbbbbbbbb` });
+  assert.equal(outro.s, 201); assert.notEqual(outro.d.id, rs[0].d.id);
+  assert.equal(await contar(), 2);
+  // 4) Cliente novo + briefing, 6 pedidos simultâneos com a mesma chave: 1 cliente e 1 briefing.
+  const email = `idem-novo-${sufixo}@teste.com`, k2 = `t${sufixo}cccccccccccccccc`;
+  const rn = await Promise.all(Array.from({ length: 6 }, () => adm.post('/api/admin/briefings', { novo_cliente: { nome: 'Novo Idem', email }, categorias: ['sites'], chave_criacao: k2 })));
+  assert.ok(rn.every(r => r.s === 201 || r.s === 200), JSON.stringify(rn.map(r => [r.s, r.d])));
+  assert.equal(new Set(rn.map(r => r.d.id)).size, 1);
+  const busca = (await adm.get(`/api/admin/clientes?busca=${encodeURIComponent(email)}`)).d;
+  assert.equal((busca.itens || busca).filter(x => x.email === email).length, 1);
+  // 5) Área do cliente: pedidos simultâneos com a mesma chave criam 1 briefing.
+  const cli = sessao(); await cli.entrar(`idem-cli-${sufixo}@teste.com`, { nome: 'Cli Idem', consentimento: true });
+  const k3 = `t${sufixo}dddddddddddddddd`;
+  const rc = await Promise.all(Array.from({ length: 5 }, () => cli.post('/api/cliente/briefings', { categorias: ['sites'], chave_criacao: k3 })));
+  assert.equal(new Set(rc.map(r => r.d.id)).size, 1, JSON.stringify(rc.map(r => [r.s, r.d])));
+  assert.equal((await cli.get('/api/cliente/briefings')).d.length, 1);
+  // 6) A chave de um cliente não serve para outro.
+  const cli2 = sessao(); await cli2.entrar(`idem-cli2-${sufixo}@teste.com`, { nome: 'Cli Idem 2', consentimento: true });
+  assert.equal((await cli2.post('/api/cliente/briefings', { categorias: ['sites'], chave_criacao: k3 })).s, 409);
+});

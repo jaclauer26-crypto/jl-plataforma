@@ -29,6 +29,12 @@ app.use('*', async (c, next) => {
 app.use('*', carregarSessao);
 
 const corpo = async (c: C) => { const b = await c.req.json().catch(() => null); if (!b || typeof b !== 'object') falha(400, 'Dados inválidos.'); return b as any; };
+// Criação idempotente: o navegador manda uma chave única por pedido de criação. A mesma chave nunca gera
+// dois registros (índice único no banco); um reenvio devolve o registro já criado.
+const chaveIdem = (v: unknown) => { const s = String(v ?? ''); return /^[A-Za-z0-9_-]{16,80}$/.test(s) ? s : null; };
+const violouUnico = (e: unknown) => /UNIQUE constraint failed/i.test(String((e as any)?.message ?? e)) || /UNIQUE constraint failed/i.test(String((e as any)?.cause?.message ?? ''));
+const briefingPorChave = async (c: C, chave: string | null) => chave ? await c.env.DB.prepare('SELECT id, cliente_id FROM briefings WHERE chave_criacao = ?').bind(chave).first() as any : null;
+
 const conf = async (c: C) => Object.fromEntries(((await c.env.DB.prepare('SELECT chave, valor FROM configuracoes').all()).results as any[]).map(r => [r.chave, json(r.valor)]));
 
 /* ---------- Autenticação ---------- */
@@ -102,6 +108,9 @@ cli.get('/briefings', async c => {
 
 cli.post('/briefings', async c => {
   const b = await corpo(c);
+  const chave = chaveIdem(b.chave_criacao), dono = c.get('usuario').cliente_id;
+  const ja = await briefingPorChave(c, chave);
+  if (ja) { if (ja.cliente_id !== dono) falha(409, 'Pedido inválido. Recarregue a página.'); return c.json({ id: ja.id, repetido: true }, 200); }
   const vis = (await c.env.DB.prepare("SELECT slug FROM categorias WHERE visivel_cliente = 1 AND status = 'disponivel' AND excluido_em IS NULL").all()).results.map((r: any) => r.slug);
   const cats = Array.isArray(b.categorias) ? [...new Set(b.categorias.map(String))].filter(s => vis.includes(s)) : [];
   if (!cats.length) falha(400, 'Selecione pelo menos um serviço.');
@@ -109,8 +118,15 @@ cli.post('/briefings', async c => {
   if (abertos.n >= 5) falha(400, 'Você já tem 5 briefings em preenchimento. Conclua ou fale com o estúdio.');
   const v = await versaoAtual(c);
   const id = novoId('brf'), t = agora();
-  await c.env.DB.prepare('INSERT INTO briefings (id, cliente_id, versao_id, categorias, criado_em, atualizado_em) VALUES (?,?,?,?,?,?)')
-    .bind(id, c.get('usuario').cliente_id, v.id, JSON.stringify(cats), t, t).run();
+  try {
+    await c.env.DB.prepare('INSERT INTO briefings (id, cliente_id, versao_id, categorias, chave_criacao, criado_em, atualizado_em) VALUES (?,?,?,?,?,?,?)')
+      .bind(id, dono, v.id, JSON.stringify(cats), chave, t, t).run();
+  } catch (e) {
+    // Dois pedidos iguais chegaram juntos: o banco aceitou só um. Devolve o que ficou.
+    const outro = violouUnico(e) ? await briefingPorChave(c, chave) : null;
+    if (outro && outro.cliente_id === dono) return c.json({ id: outro.id, repetido: true }, 200);
+    throw e;
+  }
   // Pré-preenche dados de contato já conhecidos (evita perguntar de novo).
   const cl: any = await c.env.DB.prepare('SELECT nome, email, whatsapp, empresa, segmento FROM clientes WHERE id = ?').bind(c.get('usuario').cliente_id).first();
   const pre: Record<string, unknown> = { 'geral.nome': cl?.nome, 'geral.email': cl?.email, 'geral.whatsapp': cl?.whatsapp, 'geral.empresa': cl?.empresa, 'geral.segmento': cl?.segmento };
@@ -524,23 +540,42 @@ async function slugsValidos(c: C, lista: unknown) {
 // Novo briefing pela administração: para cliente existente ou cadastrado na hora.
 adm.post('/briefings', async c => {
   const d = await corpo(c);
+  const chave = chaveIdem(d.chave_criacao);
+  const ja = await briefingPorChave(c, chave);
+  if (ja) return c.json({ id: ja.id, cliente_id: ja.cliente_id, repetido: true }, 200);
   const cats = await slugsValidos(c, d.categorias);
   let clienteId = String(d.cliente_id || '');
   if (!clienteId && d.novo_cliente) {
     const nc = lerCliente(d.novo_cliente);
-    clienteId = novoId('cli'); const t = agora();
-    if (nc.email) { const o: any = await c.env.DB.prepare('SELECT id FROM usuarios WHERE email = ?').bind(nc.email).first(); if (o) falha(400, 'Este e-mail já é usado por outro acesso.', { email: 'E-mail já usado.' }); }
-    await c.env.DB.prepare('INSERT INTO clientes (id, nome, empresa, email, whatsapp, ficticio, criado_em, atualizado_em) VALUES (?,?,?,?,?,?,?,?)')
-      .bind(clienteId, nc.nome, nc.empresa, nc.email, nc.whatsapp, nc.ficticio, t, t).run();
-    await sincronizarAcesso(c, clienteId, nc.email as string | null, String(nc.nome));
-    await auditar(c, 'criar', 'cliente', clienteId, undefined, nc);
+    const doPedido: any = chave ? await c.env.DB.prepare('SELECT id FROM clientes WHERE chave_criacao = ?').bind(chave).first() : null;
+    if (doPedido) clienteId = doPedido.id; // reenvio: o cliente novo já foi cadastrado por este mesmo pedido
+    else {
+      clienteId = novoId('cli'); const t = agora();
+      if (nc.email) { const o: any = await c.env.DB.prepare('SELECT id FROM usuarios WHERE email = ?').bind(nc.email).first(); if (o) falha(400, 'Este e-mail já é usado por outro acesso.', { email: 'E-mail já usado.' }); }
+      try {
+        await c.env.DB.prepare('INSERT INTO clientes (id, nome, empresa, email, whatsapp, ficticio, chave_criacao, criado_em, atualizado_em) VALUES (?,?,?,?,?,?,?,?,?)')
+          .bind(clienteId, nc.nome, nc.empresa, nc.email, nc.whatsapp, nc.ficticio, chave, t, t).run();
+        await sincronizarAcesso(c, clienteId, nc.email as string | null, String(nc.nome));
+        await auditar(c, 'criar', 'cliente', clienteId, undefined, nc);
+      } catch (e) {
+        const outro: any = violouUnico(e) && chave ? await c.env.DB.prepare('SELECT id FROM clientes WHERE chave_criacao = ?').bind(chave).first() : null;
+        if (!outro) throw e;
+        clienteId = outro.id; // pedido repetido ao mesmo tempo: usa o cliente que o outro pedido cadastrou
+      }
+    }
   }
   const cl: any = await c.env.DB.prepare('SELECT * FROM clientes WHERE id = ? AND excluido_em IS NULL').bind(clienteId).first();
   if (!cl) falha(400, 'Escolha um cliente.', { cliente_id: 'Escolha um cliente ou cadastre um novo.' });
   const v = await versaoAtual(c);
   const id = novoId('brf'), t = agora();
-  await c.env.DB.prepare("INSERT INTO briefings (id, cliente_id, versao_id, categorias, origem, criado_por, criado_em, atualizado_em) VALUES (?,?,?,?,'admin',?,?,?)")
-    .bind(id, cl.id, v.id, JSON.stringify(cats), c.get('usuario').id, t, t).run();
+  try {
+    await c.env.DB.prepare("INSERT INTO briefings (id, cliente_id, versao_id, categorias, origem, criado_por, chave_criacao, criado_em, atualizado_em) VALUES (?,?,?,?,'admin',?,?,?,?)")
+      .bind(id, cl.id, v.id, JSON.stringify(cats), c.get('usuario').id, chave, t, t).run();
+  } catch (e) {
+    const outro = violouUnico(e) ? await briefingPorChave(c, chave) : null;
+    if (outro) return c.json({ id: outro.id, cliente_id: outro.cliente_id, repetido: true }, 200);
+    throw e;
+  }
   const pre: Record<string, unknown> = { 'geral.nome': cl.nome, 'geral.email': cl.email, 'geral.whatsapp': cl.whatsapp, 'geral.empresa': cl.empresa, 'geral.segmento': cl.segmento };
   const lote = Object.entries(pre).filter(([, val]) => !vazio(val)).map(([k, val]) => c.env.DB.prepare('INSERT INTO respostas (briefing_id, chave, valor, atualizado_em) VALUES (?,?,?,?)').bind(id, k, JSON.stringify(val), t));
   if (lote.length) await c.env.DB.batch(lote);
