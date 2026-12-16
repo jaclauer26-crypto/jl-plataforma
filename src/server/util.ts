@@ -66,3 +66,12 @@ export function texto(v: unknown, max = 500): string | null {
   if (s.length > max) falha(400, `Texto acima de ${max} caracteres.`);
   return s || null;
 }
+
+// Notificação no painel. Respeita as preferências (Configurações > Notificações). E-mail fica desligado até o ponto 3.
+export async function notificar(db: D1Database, tipo: string, titulo: string, texto: string | null = null, link: string | null = null) {
+  try {
+    const pref: any = await db.prepare("SELECT valor FROM configuracoes WHERE chave = 'notificacoes'").first();
+    if (json(pref?.valor, {})[tipo] === false) return;
+    await db.prepare('INSERT INTO notificacoes (id, tipo, titulo, texto, link, criado_em) VALUES (?,?,?,?,?,?)').bind(novoId('ntf'), tipo, titulo, texto, link, agora()).run();
+  } catch (e) { console.error('notificar', e); }
+}

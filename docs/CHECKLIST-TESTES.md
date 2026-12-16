@@ -1,4 +1,12 @@
-# Checklist de testes da V01 (ambiente de teste)
+# Checklist de testes (ambiente de teste)
+
+A checklist da V01.1 para validação está no documento "Entrega V01.1" (seção 5). Abaixo, a checklist da V01, que continua valendo.
+
+## V01.1 · automáticos (03/12/2026)
+- [x] 8 regras + 14 API V01 + 14 API V01.1, todos passando; TypeScript sem erros.
+- [x] Todas as telas do painel e da área do cliente no Chromium a 1440 px e iPhone emulado a 375, 390, 393 e 430 px: sem erros de console, sem rolagem lateral, marca inteira.
+
+# V01
 
 Marque cada item em notebook, iPad, iPhone e Android. Dados de teste apenas, nunca dados reais de clientes.
 

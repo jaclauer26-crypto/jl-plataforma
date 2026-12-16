@@ -1,6 +1,6 @@
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import type { Next } from 'hono';
-import { type C, type Env, type Usuario, agora, novoId, sha256, tokenAleatorio, iguaisTempoConstante, falha, ip, adminsDe, auditar, texto } from './util';
+import { type C, type Env, type Usuario, agora, novoId, sha256, tokenAleatorio, iguaisTempoConstante, falha, ip, adminsDe, auditar, texto, notificar } from './util';
 
 const COOKIE = 'jl_sessao';
 const CODIGO_MIN = 10;          // validade do código em minutos
@@ -47,7 +47,11 @@ export async function pedirCodigo(c: C) {
   const umaHora = new Date(Date.now() - 3600000).toISOString();
   const porEmail: any = await c.env.DB.prepare('SELECT COUNT(*) n FROM codigos_login WHERE email = ? AND criado_em > ?').bind(email, umaHora).first();
   const porIp: any = await c.env.DB.prepare('SELECT COUNT(*) n FROM codigos_login WHERE ip = ? AND criado_em > ?').bind(ip(c), umaHora).first();
-  if (porEmail.n >= 5 || porIp.n >= 20) falha(429, 'Muitos pedidos de código. Aguarde uma hora e tente de novo.');
+  if (porEmail.n >= 5 || porIp.n >= 20) {
+    if (porEmail.n === 5 || porIp.n === 20) await notificar(c.env.DB, 'seguranca', 'Muitos pedidos de código de acesso', `Limite atingido para ${porEmail.n >= 5 ? email : 'um mesmo endereço de rede'} na última hora. Pode ser engano ou tentativa de acesso indevido.`);
+    await c.env.DB.prepare('INSERT INTO codigos_login (id, email, hash, expira_em, ip, criado_em, usado_em) VALUES (?,?,?,?,?,?,?)').bind(novoId('cod'), email, '-', agora(), ip(c), agora(), agora()).run();
+    falha(429, 'Muitos pedidos de código. Aguarde uma hora e tente de novo.');
+  }
 
   const codigo = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, '0');
   await c.env.DB.prepare('UPDATE codigos_login SET usado_em = ? WHERE email = ? AND usado_em IS NULL').bind(agora(), email).run();
@@ -55,8 +59,12 @@ export async function pedirCodigo(c: C) {
     .bind(novoId('cod'), email, await hashCodigo(c.env, email, codigo), somarMin(CODIGO_MIN), ip(c), agora()).run();
 
   const enviado = await enviarEmail(c.env, email, codigo);
-  const existe = await c.env.DB.prepare('SELECT 1 FROM usuarios WHERE email = ?').bind(email).first();
-  const resp: Record<string, unknown> = { ok: true, novo: !existe && !adminsDe(c.env).includes(email) };
+  const existe: any = await c.env.DB.prepare('SELECT u.id, u.papel, cl.consentimento_em, cl.nome FROM usuarios u LEFT JOIN clientes cl ON cl.id = u.cliente_id WHERE u.email = ?').bind(email).first();
+  const cadastrado: any = existe ? null : await c.env.DB.prepare('SELECT nome, consentimento_em FROM clientes WHERE email = ? AND excluido_em IS NULL').bind(email).first();
+  const ehAdm = adminsDe(c.env).includes(email);
+  // novo: precisa informar o nome. consentimento: precisa aceitar a política (inclui cliente cadastrado pela administração).
+  const resp: Record<string, unknown> = { ok: true, novo: !existe && !cadastrado && !ehAdm,
+    consentimento: !ehAdm && !(existe ? existe.consentimento_em || existe.papel === 'admin' : cadastrado?.consentimento_em) };
   // Sem provedor de e-mail, só o ambiente de teste pode exibir o código na tela.
   if (!enviado) {
     const ehAdmin = adminsDe(c.env).includes(email);
@@ -82,6 +90,7 @@ export async function verificarCodigo(c: C) {
     : iguaisTempoConstante(reg.hash, await hashCodigo(c.env, email, codigo));
   if (!confere) {
     await c.env.DB.prepare('UPDATE codigos_login SET tentativas = tentativas + 1 WHERE id = ?').bind(reg.id).run();
+    if (reg.tentativas + 1 >= MAX_TENTATIVAS) await notificar(c.env.DB, 'seguranca', 'Código de acesso bloqueado por tentativas erradas', `${MAX_TENTATIVAS} tentativas incorretas para ${email}.`);
     falha(400, `Código incorreto. Restam ${MAX_TENTATIVAS - reg.tentativas - 1} tentativas.`);
   }
 
@@ -89,20 +98,26 @@ export async function verificarCodigo(c: C) {
   let u: any = await c.env.DB.prepare('SELECT * FROM usuarios WHERE email = ?').bind(email).first();
   if (u && !u.ativo) falha(403, 'Acesso desativado. Fale com o estúdio.');
   if (!u) {
-    let clienteId: string | null = null;
+    let clienteId: string | null = null, nome = texto(b.nome, 120);
     if (!ehAdmin) {
       if (b.consentimento !== true) falha(400, 'Para continuar, aceite a política de privacidade.', { consentimento: 'Aceite para continuar.' });
-      const nome = texto(b.nome, 120);
-      if (!nome) falha(400, 'Informe seu nome.', { nome: 'Informe seu nome.' });
-      const versao: any = await c.env.DB.prepare("SELECT valor FROM configuracoes WHERE chave = 'lgpd_versao'").first();
-      clienteId = novoId('cli');
-      const t = agora();
-      await c.env.DB.prepare('INSERT INTO clientes (id, nome, email, consentimento_em, consentimento_versao, criado_em, atualizado_em) VALUES (?,?,?,?,?,?,?)')
-        .bind(clienteId, nome, email, t, JSON.parse(versao?.valor || '""'), t, t).run();
+      // Cliente já cadastrado pela administração com este e-mail: o acesso é ligado ao cadastro existente.
+      const cad: any = await c.env.DB.prepare('SELECT id, nome FROM clientes WHERE email = ? AND excluido_em IS NULL ORDER BY criado_em LIMIT 1').bind(email).first();
+      if (cad) { clienteId = cad.id; nome = cad.nome; await registrarConsentimento(c, cad.id); }
+      else {
+        if (!nome) falha(400, 'Informe seu nome.', { nome: 'Informe seu nome.' });
+        clienteId = novoId('cli');
+        const t = agora();
+        await c.env.DB.prepare('INSERT INTO clientes (id, nome, email, consentimento_em, consentimento_versao, criado_em, atualizado_em) VALUES (?,?,?,?,?,?,?)')
+          .bind(clienteId, nome, email, t, await versaoLgpd(c), t, t).run();
+      }
     }
-    u = { id: novoId('usr'), email, nome: texto(b.nome, 120), papel: ehAdmin ? 'admin' : 'cliente', cliente_id: clienteId };
+    u = { id: novoId('usr'), email, nome, papel: ehAdmin ? 'admin' : 'cliente', cliente_id: clienteId };
     await c.env.DB.prepare('INSERT INTO usuarios (id, email, nome, papel, cliente_id, criado_em) VALUES (?,?,?,?,?,?)').bind(u.id, email, u.nome, u.papel, clienteId, agora()).run();
-  } else if (ehAdmin !== (u.papel === 'admin')) {
+  } else if (!ehAdmin && u.cliente_id) {
+    await exigirConsentimento(c, u.cliente_id, b.consentimento);
+  }
+  if (u.id && ehAdmin !== (u.papel === 'admin')) {
     // O papel acompanha a lista ADMIN_EMAILS do ambiente: remover o e-mail da lista retira o acesso administrativo.
     if (!ehAdmin && !u.cliente_id) falha(403, 'Acesso administrativo removido.');
     u.papel = ehAdmin ? 'admin' : 'cliente';
@@ -110,6 +125,24 @@ export async function verificarCodigo(c: C) {
   }
 
   await c.env.DB.prepare('UPDATE codigos_login SET usado_em = ? WHERE id = ?').bind(agora(), reg.id).run();
+  await criarSessao(c, u);
+  return c.json({ ok: true, papel: u.papel });
+}
+
+const versaoLgpd = async (c: C) => JSON.parse(((await c.env.DB.prepare("SELECT valor FROM configuracoes WHERE chave = 'lgpd_versao'").first()) as any)?.valor || '""');
+async function registrarConsentimento(c: C, clienteId: string) {
+  const t = agora();
+  await c.env.DB.prepare('UPDATE clientes SET consentimento_em = ?, consentimento_versao = ?, atualizado_em = ? WHERE id = ? AND consentimento_em IS NULL').bind(t, await versaoLgpd(c), t, clienteId).run();
+}
+// LGPD: o consentimento só é registrado quando o próprio cliente aceita (nunca pela administração).
+async function exigirConsentimento(c: C, clienteId: string, aceitou: unknown) {
+  const cl: any = await c.env.DB.prepare('SELECT consentimento_em FROM clientes WHERE id = ?').bind(clienteId).first();
+  if (cl?.consentimento_em) return;
+  if (aceitou !== true) falha(400, 'Para continuar, aceite a política de privacidade.', { consentimento: 'Aceite para continuar.' });
+  await registrarConsentimento(c, clienteId);
+}
+
+async function criarSessao(c: C, u: any) {
   const token = tokenAleatorio();
   const horas = u.papel === 'admin' ? SESSAO_ADMIN_H : SESSAO_CLIENTE_H;
   const sessaoId = novoId('ses');
@@ -119,7 +152,48 @@ export async function verificarCodigo(c: C) {
   setCookie(c, COOKIE, token, { httpOnly: true, secure: true, sameSite: 'Lax', path: '/', maxAge: horas * 3600 });
   c.set('usuario', u);
   await auditar(c, 'login', 'usuario', u.id);
-  return c.json({ ok: true, papel: u.papel });
+}
+
+/* Link de acesso de uso único (gerado pela administração). Guardamos só o hash do token. */
+export const DURACAO_LINK = { briefing: 7 * 24 * 60, teste: 30 } as const;
+export async function criarLink(c: C, tipo: 'briefing' | 'teste', clienteId: string, briefingId: string | null) {
+  const token = tokenAleatorio(24);
+  await c.env.DB.prepare('INSERT INTO links_acesso (id, tipo, cliente_id, briefing_id, hash_token, expira_em, criado_por, criado_em) VALUES (?,?,?,?,?,?,?,?)')
+    .bind(novoId('lnk'), tipo, clienteId, briefingId, await sha256(token), somarMin(DURACAO_LINK[tipo]), c.get('usuario')?.id ?? null, agora()).run();
+  return { token, expira_em: somarMin(DURACAO_LINK[tipo]) };
+}
+async function lerLink(c: C, token: unknown) {
+  const t = String(token || '');
+  if (t.length < 20 || t.length > 100) falha(400, 'Link inválido.');
+  const l: any = await c.env.DB.prepare(`SELECT l.*, cl.nome, cl.email, cl.ficticio, cl.consentimento_em, cl.excluido_em cl_excluido FROM links_acesso l JOIN clientes cl ON cl.id = l.cliente_id WHERE l.hash_token = ?`).bind(await sha256(t)).first();
+  if (!l || l.usado_em || l.expira_em < agora() || l.cl_excluido) falha(410, 'Este link expirou ou já foi usado. Peça um novo link ao estúdio.');
+  if (l.tipo === 'teste' && (c.env.AMBIENTE !== 'teste' || !l.ficticio)) falha(403, 'Acesso de teste disponível apenas no ambiente de testes.');
+  return l;
+}
+export async function infoLink(c: C) {
+  const b: any = await c.req.json().catch(() => ({}));
+  const l = await lerLink(c, b.token);
+  return c.json({ nome: String(l.nome || '').split(' ')[0], consentimento: !l.consentimento_em, tipo: l.tipo });
+}
+export async function entrarComLink(c: C) {
+  const b: any = await c.req.json().catch(() => ({}));
+  const l = await lerLink(c, b.token);
+  if (!l.email) falha(400, 'O cadastro deste cliente não tem e-mail. Peça ao estúdio para completar.');
+  let u: any = await c.env.DB.prepare("SELECT * FROM usuarios WHERE cliente_id = ? AND papel = 'cliente'").bind(l.cliente_id).first();
+  if (!u) {
+    const outro: any = await c.env.DB.prepare('SELECT id FROM usuarios WHERE email = ?').bind(l.email).first();
+    if (outro) falha(409, 'Este e-mail já tem outro acesso. Fale com o estúdio.');
+    u = { id: novoId('usr'), email: l.email, nome: l.nome, papel: 'cliente', cliente_id: l.cliente_id, ativo: 1 };
+    await c.env.DB.prepare("INSERT INTO usuarios (id, email, nome, papel, cliente_id, criado_em) VALUES (?,?,?,'cliente',?,?)").bind(u.id, u.email, u.nome, u.cliente_id, agora()).run();
+  }
+  if (!u.ativo) falha(403, 'Acesso desativado. Fale com o estúdio.');
+  if (adminsDe(c.env).includes(String(u.email).toLowerCase())) falha(403, 'Links de acesso não servem para a administração.');
+  await exigirConsentimento(c, l.cliente_id, b.consentimento);
+  const r = await c.env.DB.prepare('UPDATE links_acesso SET usado_em = ? WHERE id = ? AND usado_em IS NULL').bind(agora(), l.id).run();
+  if (!r.meta.changes) falha(410, 'Este link já foi usado.');
+  await criarSessao(c, { ...u, papel: 'cliente' });
+  await auditar(c, 'entrar_link', 'link', l.id, undefined, { tipo: l.tipo });
+  return c.json({ ok: true, papel: 'cliente', briefing_id: l.briefing_id });
 }
 
 export async function sair(c: C) {

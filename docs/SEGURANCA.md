@@ -14,7 +14,11 @@
 | Exclusão recuperável | Lixeira para clientes, briefings, perguntas, itens, serviços e cálculos. | Teste de API |
 | Backups restauráveis | Exportação JSON completa; backup diário no R2 com 30 dias de retenção; script de restauração; Time Travel do D1. | Restauração testada em banco separado |
 | Ambiente de teste separado | Projeto, banco e bucket próprios (`jl-plataforma-teste`, `jl-teste`); selo "Ambiente de teste" na tela; noindex. Produção será outro projeto. | Configuração |
-| Sem armazenamento só local | Dados no D1 (servidor). O navegador guarda apenas a preferência de modo claro/escuro. | Revisão |
+| Sem armazenamento só local | Dados no D1 (servidor). O navegador guarda apenas os filtros da última lista (sessão). | Revisão |
+| Links de acesso (V01.1) | Uso único, só o hash do token é guardado, 7 dias; o token sai da barra de endereço ao abrir; link de teste (30 min) só para cliente fictício e só no ambiente de teste; não serve para a administração. | Testes V01.1 |
+| Consentimento (V01.1) | Registrado apenas quando o próprio cliente aceita; cliente cadastrado pelo painel aceita no primeiro acesso. | Testes V01.1 |
+| Sessões e alertas (V01.1) | Lista de sessões com encerramento; cliente na lixeira perde as sessões; notificação após limite de pedidos e 5 códigos errados. | Testes V01.1 |
+| Restauração segura (V01.1) | Validação do arquivo (formato, obrigatórios, duplicados, vínculos), confirmação digitada, cópia preventiva automática, operação atômica e conferência de contagens. | Teste em banco isolado |
 
 ## Pendências conhecidas (antes de produção)
 - Contratar ou ativar envio de e-mail (sem ele, produção não permite login de clientes).
