@@ -312,7 +312,10 @@ async function novoBriefing() {
   let modo = pre || ordenados.length ? 'existente' : 'novo';
   const trocar = m => { modo = m; $$('[data-modo]', f).forEach(b => b.setAttribute('aria-selected', String(b.dataset.modo === m))); $('#m-existente').hidden = m !== 'existente'; $('#m-novo').hidden = m !== 'novo'; posicionarAbas($('.abas', f)); };
   $$('[data-modo]', f).forEach(b => b.addEventListener('click', () => trocar(b.dataset.modo))); trocar(modo);
+  let criando = false;
   const criar = async depois => {
+    if (criando) return; // evita criar dois briefings com clique duplo
+    criando = true; const botoes = $$('.rodape-acao button', f); botoes.forEach(b => { b.disabled = true; });
     const body = { categorias: $$('input[name=cats]:checked', f).map(i => i.value) };
     if (modo === 'existente') body.cliente_id = $('#n-cliente').value;
     else body.novo_cliente = { nome: $('#n-nome').value, empresa: $('#n-empresa').value, email: $('#n-email').value, whatsapp: $('#n-whats').value, ficticio: $('#n-fic').checked };
@@ -325,6 +328,7 @@ async function novoBriefing() {
         location.hash = `#/briefing/${r.id}`;
       } else location.hash = `#/briefings/${r.id}/preencher`;
     } catch (er) { mostrarErros(f, er.campos); aviso(er.message, 'erro'); }
+    finally { criando = false; botoes.forEach(b => { b.disabled = false; }); }
   };
   f.addEventListener('submit', e => { e.preventDefault(); criar('preencher'); });
   $('[data-depois="link"]', f).addEventListener('click', () => criar('link'));
@@ -338,6 +342,8 @@ async function briefing(id) {
     acoes: rascunho ? btn('pri', 'Continuar preenchimento', { href: `#/briefings/${esc(b.id)}/preencher`, icone: I.editar }) + btn('sec', 'Link para o cliente', { attrs: 'id="link"', icone: I.link })
       : btn('pri', 'Precificar', { href: `#/calculadora/briefing/${esc(b.id)}`, icone: I.calc }) + btn('sec', 'Copiar consolidado', { attrs: 'id="consolidado"', icone: I.copiar }),
     conteudo: `${b.cliente_excluido ? '<p class="alerta">O cliente deste briefing está na lixeira.</p>' : ''}
+    ${rascunho ? `<p class="faixa faixa-at"><b>Em preenchimento.</b> Use “Continuar preenchimento” e, na última etapa, “Concluir e enviar briefing”. Ou gere o “Link para o cliente” preencher e enviar.</p>`
+      : b.status === 'enviado' ? `<p class="faixa faixa-ok"><b>Briefing recebido${b.enviado_em ? ` em ${dataHora(b.enviado_em)}` : ''}.</b> Próximo passo: analisar as respostas e precificar.</p>` : ''}
     <section class="bloco" style="margin-bottom:22px"><div class="bloco-corpo">
       <dl class="ficha ficha-linha">
         <div><dt>Serviços</dt><dd>${servicos(cat.categorias, b.categorias)}</dd></div>
@@ -353,7 +359,7 @@ async function briefing(id) {
         ${b.status === 'arquivado' ? btn('ter', 'Desarquivar', { attrs: 'id="desarquivar"' }) : btn('ter', 'Arquivar', { attrs: 'id="arquivar"' })}${btn('ter', 'Mover para a lixeira', { attrs: 'id="excluir"', cls: 'btn-perigo' })}</div>
       <p class="nota">A complexidade é só uma referência interna e nunca aprova nada automaticamente.</p>
     </div></section>
-    <div class="grade-2">${d.etapas.map(e => `<section class="bloco rev-bloco"><h2>${esc(e.nome)}</h2><div class="bloco-corpo"><dl class="rev-lista">${e.perguntas.map(q => `<div><dt>${esc(q.rotulo)}${q.visivel_cliente ? '' : ' <span class="tag-int" style="font-size:10px;color:var(--at)">INTERNA</span>'}</dt><dd>${q.tipo === 'anexo' ? anexoLink(q) : formatar(q, q.valor, d.anexos)}</dd></div>`).join('') || '<div><dd class="vazio">Sem perguntas.</dd></div>'}</dl></div></section>`).join('')}</div>
+    <div class="rev-grade">${d.etapas.map(e => `<section class="bloco rev-bloco"><h2>${esc(e.nome)}</h2><div class="bloco-corpo"><dl class="rev-lista">${e.perguntas.map(q => `<div><dt>${esc(q.rotulo)}${q.visivel_cliente ? '' : ' <span class="tag-int" style="font-size:10px;color:var(--at)">INTERNA</span>'}</dt><dd>${q.tipo === 'anexo' ? anexoLink(q) : formatar(q, q.valor, d.anexos)}</dd></div>`).join('') || '<div><dd class="vazio">Sem perguntas.</dd></div>'}</dl></div></section>`).join('')}</div>
     ${d.outras.length ? `<section class="bloco" style="margin-top:22px"><h2>Respostas preservadas fora das etapas atuais</h2><div class="bloco-corpo"><p class="nota" style="margin:0 0 10px">Respostas de serviços retirados ou de perguntas que mudaram. Nada é apagado.</p><dl class="rev-lista">${d.outras.map(o => `<div><dt>${esc(o.rotulo)}</dt><dd>${esc(Array.isArray(o.valor) ? o.valor.join(', ') : o.valor)}</dd></div>`).join('')}</dl></div></section>` : ''}
     ${d.calculos.length ? `<section class="bloco" style="margin-top:22px"><h2>Cálculos deste briefing</h2><div class="tab-rol"><table class="tab"><tbody>${d.calculos.map(k => `<tr><td>${esc(k.titulo || 'Cálculo')}</td><td class="num">${brl(k.resultado?.final)}</td><td class="num esconde-cel">${brl(k.resultado?.porHora)}/h</td><td class="num">${quando(k.criado_em)}</td></tr>`).join('')}</tbody></table></div></section>` : ''}` });
   $('#status', p).addEventListener('change', async e => { try { await api('PUT', `/admin/briefings/${id}/status`, { status: e.target.value }); aviso('Situação atualizada.'); briefing(id); } catch (er) { aviso(er.message, 'erro'); } });
@@ -394,7 +400,7 @@ async function preencher(id, etapaIni) {
         <p class="salvo" id="salvo" aria-live="polite">Salvamento automático ativo</p>
         <form class="brief" id="f-pre" novalidate>${grupos(et.perguntas)}
           <div class="rodape-acao"><span>${atual > 0 ? btn('ter', '← Etapa anterior', { attrs: `data-ir="${atual - 1}"` }) : btn('ter', 'Trocar serviços', { attrs: 'id="servicos"' })}</span>
-            <div class="acoes">${btn('sec', 'Salvar e sair', { attrs: 'id="sair-pre"' })}${ult ? btn('pri', 'Concluir preenchimento', { submit: true }) : btn('pri', 'Próxima etapa', { submit: true })}</div></div></form>` });
+            <div class="acoes">${btn('sec', 'Salvar e sair', { attrs: 'id="sair-pre"' })}${ult ? btn('pri', 'Concluir e enviar briefing', { submit: true }) : btn('pri', 'Próxima etapa', { submit: true })}</div></div></form>` });
     const f = $('#f-pre', p);
     ligarEtapa(f, et.perguntas, resp, { aoMudar: mud => { Object.assign(pend, mud); marcarSujo(true); $('#salvo').textContent = 'Alterações não salvas…';
       $$('.cond-wrap', f).forEach(w => { const q = et.perguntas.find(x => x.chave === w.dataset.chave); w.hidden = !avaliarCondicao(q.condicao, resp); });
@@ -407,8 +413,8 @@ async function preencher(id, etapaIni) {
       const erros = {};
       for (const q of et.perguntas) if (q.tipo !== 'anexo' && avaliarCondicao(q.condicao, resp)) { const m = validarResposta(q, resp[q.chave], { exigir: true }); if (m) erros[q.chave] = m; }
       if (!ult) { if (Object.keys(erros).length) { mostrarErros(f, erros); return aviso('Há respostas obrigatórias pendentes. Você pode avançar e voltar depois.', 'erro'); } atual++; render(); scrollTo(0, 0); return; }
-      if (!(await confirmar('Concluir o preenchimento? O briefing passa para “Novo” e as respostas ficam bloqueadas.', 'Concluir'))) return;
-      try { await api('POST', `/admin/briefings/${id}/concluir`, {}); marcarSujo(false); aviso('Preenchimento concluído.'); location.hash = `#/briefing/${id}`; }
+      if (!(await confirmar('Concluir e enviar o briefing? Ele passa para “Novo” na lista de briefings e as respostas ficam bloqueadas.', 'Concluir e enviar'))) return;
+      try { await api('POST', `/admin/briefings/${id}/concluir`, {}); marcarSujo(false); aviso('Briefing concluído e enviado. Ele já aparece como “Novo”.'); location.hash = `#/briefing/${id}`; }
       catch (er) {
         aviso(er.message, 'erro');
         const k = Object.keys(er.campos || {})[0], i = etapas.findIndex(x => x.perguntas.some(q => q.chave === k));

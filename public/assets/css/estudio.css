@@ -325,8 +325,23 @@ table.tab { width: 100%; border-collapse: collapse; font-size: 14px; }
 .rev-lista { margin: 0; display: flex; flex-direction: column; }
 .rev-lista > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 6px 22px; padding: 11px 0; border-top: 1px solid var(--linha); }
 .rev-lista > div:first-child { border-top: 0; }
-.rev-lista dt { color: var(--mar-2); font-size: 14px; }
-.rev-lista dd { margin: 0; overflow-wrap: anywhere; }
+.rev-lista dt { color: var(--pet-t); font-size: 13.5px; line-height: 1.4; }
+.rev-lista dd { margin: 0; overflow-wrap: anywhere; color: var(--mar); font-size: 15.5px; font-weight: 500; }
+.rev-lista dd .vazio, .rev-lista .vazio { color: var(--mar-3); font-weight: 400; font-style: italic; font-size: 14px; }
+.rev-lista > div:nth-child(even) { background: rgba(245, 243, 238, .03); }
+.rev-lista > div { padding-inline: 10px; border-radius: 6px; }
+.rev-bloco > h2, .rev-bloco h2 { border-left: 3px solid var(--verm); padding-left: 10px; }
+.rev-grade { display: flex; flex-direction: column; }
+.resp-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.resp-chip { display: inline-block; padding: 3px 10px; border-radius: 999px; background: var(--g3); border: 1px solid rgba(155, 192, 201, .35); font-size: 14px; font-weight: 500; line-height: 1.5; }
+.outro-wrap { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; max-width: 520px; }
+.outro-wrap[hidden] { display: none; }
+.outro-wrap .q-sub { font-size: 13px; color: var(--pet-t); }
+.outro-wrap input { width: 100%; min-height: 44px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--g3); background: var(--g2); color: var(--mar); font: inherit; }
+.faixa { margin: 0 0 18px; padding: 12px 16px; border-radius: 10px; border-left: 3px solid var(--pet-t); background: var(--g2); color: var(--mar-2); font-size: 14.5px; }
+.faixa b { color: var(--mar); }
+.faixa-ok { border-left-color: var(--ok); }
+.faixa-at { border-left-color: var(--at); }
 
 /* Perguntas */
 .perg-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }

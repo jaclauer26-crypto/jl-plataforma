@@ -93,6 +93,9 @@ export function perguntasVisiveis(etapas, respostas) {
 const valorOpcao = o => (typeof o === 'string' ? o : o.valor);
 export const rotulosOpcoes = p => (p.opcoes || []).map(valorOpcao);
 
+// Aceita a opção exata ou "Outra(s)/Outro(s): texto" (até 200 caracteres especificados pelo cliente).
+const opcaoValida = (ops, x) => ops.includes(x) || (typeof x === 'string' && ops.some(o => /^outr[ao]s?$/i.test(String(o).trim()) && x.startsWith(`${o}: `) && x.length - o.length - 2 <= 200 && x.trim().length > o.length + 1));
+
 export function validarResposta(p, v, { exigir = false } = {}) {
   if (vazio(v)) return exigir && p.obrigatoria ? 'Resposta obrigatória.' : null;
   const ops = rotulosOpcoes(p);
@@ -102,8 +105,9 @@ export function validarResposta(p, v, { exigir = false } = {}) {
     case 'email': return typeof v === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v) && v.length <= 254 ? null : 'Informe um e-mail válido.';
     case 'numero': return typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100000 ? null : 'Informe um número válido.';
     case 'data': return typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? null : 'Informe uma data válida.';
-    case 'escolha': return ops.includes(v) ? null : 'Opção inválida.';
-    case 'multipla': case 'referencias': return Array.isArray(v) && v.length <= 50 && v.every(x => ops.includes(x)) ? null : 'Opção inválida.';
+    case 'escolha': return opcaoValida(ops, v) ? null : 'Opção inválida.';
+    case 'multipla': return Array.isArray(v) && v.length <= 50 && v.every(x => opcaoValida(ops, x)) ? null : 'Opção inválida.';
+    case 'referencias': return Array.isArray(v) && v.length <= 50 && v.every(x => ops.includes(x)) ? null : 'Opção inválida.';
     case 'sim_nao': return v === 'sim' || v === 'nao' ? null : 'Responda sim ou não.';
     case 'escala': return Number.isInteger(v) && v >= 0 && v < Math.max(ops.length, 2) ? null : 'Valor fora da escala.';
     case 'anexo': return null;
