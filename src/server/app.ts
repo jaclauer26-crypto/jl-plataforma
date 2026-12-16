@@ -440,12 +440,30 @@ adm.get('/clientes/:id', async c => {
   const acesso: any = await c.env.DB.prepare("SELECT email, ultimo_acesso, ativo FROM usuarios WHERE cliente_id = ? AND papel = 'cliente'").bind(id).first();
   return c.json({ cliente: cl, briefings: briefings.map(b => ({ ...b, categorias: json(b.categorias, []) })), historico, acesso, ambiente: c.env.AMBIENTE });
 });
+// Nome comparável: sem acentos, maiúsculas, espaços e pontuação ("Teste 2" = "teste2").
+const nomeComparavel = (s: unknown) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
 adm.post('/clientes', async c => {
-  const d = lerCliente(await corpo(c));
+  const bruto = await corpo(c), d = lerCliente(bruto);
+  const chave = chaveIdem(bruto.chave_criacao);
+  const ja: any = chave ? await c.env.DB.prepare('SELECT id FROM clientes WHERE chave_criacao = ?').bind(chave).first() : null;
+  if (ja) return c.json({ id: ja.id, repetido: true }, 200);
   const id = novoId('cli'), t = agora();
   if (d.email) { const o: any = await c.env.DB.prepare('SELECT id FROM usuarios WHERE email = ?').bind(d.email).first(); if (o) falha(400, 'Este e-mail já é usado por outro acesso.', { email: 'E-mail já usado por outro cliente ou pela administração.' }); }
-  await c.env.DB.prepare('INSERT INTO clientes (id, nome, empresa, documento, email, telefone, whatsapp, segmento, cidade, observacoes_internas, ficticio, criado_em, atualizado_em) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)')
-    .bind(id, d.nome, d.empresa, d.documento, d.email, d.telefone, d.whatsapp, d.segmento, d.cidade, d.observacoes_internas, d.ficticio, t, t).run();
+  // Cadastro digitado duas vezes: avisa antes de criar outro cliente com o mesmo nome (a administração pode confirmar).
+  if (bruto.confirmar_parecido !== true) {
+    const alvo = nomeComparavel(d.nome);
+    const iguais = ((await c.env.DB.prepare('SELECT id, nome FROM clientes WHERE excluido_em IS NULL').all()).results as any[]).filter(x => alvo && nomeComparavel(x.nome) === alvo);
+    if (iguais.length) return c.json({ erro: `Já existe um cliente chamado “${iguais[0].nome}”.`, parecido: iguais.map(x => ({ id: x.id, nome: x.nome })) }, 409);
+  }
+  try {
+    await c.env.DB.prepare('INSERT INTO clientes (id, nome, empresa, documento, email, telefone, whatsapp, segmento, cidade, observacoes_internas, ficticio, chave_criacao, criado_em, atualizado_em) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+      .bind(id, d.nome, d.empresa, d.documento, d.email, d.telefone, d.whatsapp, d.segmento, d.cidade, d.observacoes_internas, d.ficticio, chave, t, t).run();
+  } catch (e) {
+    // Mesmo pedido chegou duas vezes ao mesmo tempo: o banco aceitou só um.
+    const outro: any = violouUnico(e) && chave ? await c.env.DB.prepare('SELECT id FROM clientes WHERE chave_criacao = ?').bind(chave).first() : null;
+    if (outro) return c.json({ id: outro.id, repetido: true }, 200);
+    throw e;
+  }
   // Com e-mail, o cliente poderá entrar com código e verá os próprios briefings (o consentimento LGPD fica pendente até ele aceitar).
   await sincronizarAcesso(c, id, d.email as string | null, String(d.nome));
   await auditar(c, 'criar', 'cliente', id, undefined, d);
