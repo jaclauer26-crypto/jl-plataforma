@@ -208,7 +208,8 @@ export async function carregarSessao(c: C, next: Next) {
   const token = getCookie(c, COOKIE);
   if (token) {
     const r: any = await c.env.DB.prepare(
-      'SELECT s.id sid, s.expira_em, u.id, u.email, u.nome, u.papel, u.cliente_id, u.ativo FROM sessoes s JOIN usuarios u ON u.id = s.usuario_id WHERE s.hash_token = ?'
+      // Nome vem do cadastro do cliente (atualizado pelo estúdio); usuarios.nome fica como reserva.
+      'SELECT s.id sid, s.expira_em, u.id, u.email, COALESCE(NULLIF(TRIM(cl.nome), \'\'), u.nome) nome, u.papel, u.cliente_id, u.ativo FROM sessoes s JOIN usuarios u ON u.id = s.usuario_id LEFT JOIN clientes cl ON cl.id = u.cliente_id WHERE s.hash_token = ?'
     ).bind(await sha256(token)).first();
     if (r && r.expira_em > agora() && r.ativo) {
       const u: Usuario = { id: r.id, email: r.email, nome: r.nome, papel: r.papel, cliente_id: r.cliente_id };
