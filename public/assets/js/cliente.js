@@ -89,8 +89,8 @@ async function inicio() {
   const [lista, cats] = await Promise.all([api('GET', '/cliente/briefings'), api('GET', '/cliente/catalogo')]);
   const p = casca('inicio');
   const nomeCat = s => cats.find(c => c.slug === s)?.nome || s;
-  const primeiroNome = eu.nome ? esc(eu.nome.split(' ')[0]) : '';
-  p.innerHTML = `${cab('Área do cliente', `Olá${primeiroNome ? ', <em>' + primeiroNome + '</em>' : ''}.`,
+  const primeiroNome = esc(String(eu.nome || '').trim().split(/\s+/)[0]);
+  p.innerHTML = `${cab('Área do cliente', primeiroNome ? `Olá, <em>${primeiroNome}</em>.` : 'Olá!',
     lista.length ? 'Acompanhe seus briefings ou comece um novo.' : 'Vamos começar? Escolha os serviços e responda só o que importa para o seu projeto.',
     btn('pri', 'Novo briefing', { href: '#/novo', icone: I.novo }))}
     ${lista.length ? `<ul class="lista-proj entra entra-2">${lista.map(b => `
