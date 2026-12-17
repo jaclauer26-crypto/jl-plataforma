@@ -223,7 +223,7 @@ test('criação sem duplicar: mesma chave nunca gera dois briefings nem dois cli
   assert.equal(de_novo.s, 200); assert.equal(de_novo.d.id, rs[0].d.id); assert.equal(de_novo.d.repetido, true);
   assert.equal(await contar(), 1);
   // 3) Briefing distinto para o mesmo cliente (chave nova): permitido.
-  const outro = await adm.post('/api/admin/briefings', { cliente_id: c.d.id, categorias: ['sites'], chave_criacao: `t${sufixo}bbbbbbbbbbbbbbbb` });
+  const outro = await adm.post('/api/admin/briefings', { cliente_id: c.d.id, categorias: ['sites'], chave_criacao: `t${sufixo}bbbbbbbbbbbbbbbb`, criar_outro: true });
   assert.equal(outro.s, 201); assert.notEqual(outro.d.id, rs[0].d.id);
   assert.equal(await contar(), 2);
   // 4) Cliente novo + briefing, 6 pedidos simultâneos com a mesma chave: 1 cliente e 1 briefing.
@@ -262,4 +262,42 @@ test('cadastro de cliente sem duplicar: mesma chave e nome repetido', async () =
   const conf = await adm.post('/api/admin/clientes', { nome: nome.replace(/ /g, ''), chave_criacao: `t${sufixo}ffffffffffffffff`, confirmar_parecido: true });
   assert.equal(conf.s, 201);
   assert.equal(await busca(), 2);
+});
+
+test('rascunho equivalente: avisa e não cria outro briefing do mesmo serviço em preenchimento', async () => {
+  const c = await adm.post('/api/admin/clientes', { nome: `Cliente Equivalente ${sufixo}`, email: `eq-${sufixo}@teste.com` });
+  assert.equal(c.s, 201);
+  const contar = async () => (await adm.get(`/api/admin/clientes/${c.d.id}`)).d.briefings.length;
+  const primeiro = await adm.post('/api/admin/briefings', { cliente_id: c.d.id, categorias: ['sites'], chave_criacao: `t${sufixo}g1gggggggggggggg` });
+  assert.equal(primeiro.s, 201);
+  // "Criar e gerar link" de novo para Sites (outra chave = outro pedido): aviso com o existente, nada criado.
+  const seg = await adm.post('/api/admin/briefings', { cliente_id: c.d.id, categorias: ['sites'], chave_criacao: `t${sufixo}g2gggggggggggggg` });
+  assert.equal(seg.s, 409); assert.equal(seg.d.equivalente.id, primeiro.d.id); assert.match(seg.d.erro, /Sites/);
+  // Serviços parcialmente iguais (Sites + Aplicativos) também avisam.
+  assert.equal((await adm.post('/api/admin/briefings', { cliente_id: c.d.id, categorias: ['sites', 'apps'], chave_criacao: `t${sufixo}g3gggggggggggggg` })).s, 409);
+  assert.equal(await contar(), 1);
+  // Clique duplo / cliques rápidos com chaves diferentes (pedidos distintos ao mesmo tempo, mesmo serviço): nenhum novo.
+  const rs = await Promise.all(Array.from({ length: 6 }, (_, i) => adm.post('/api/admin/briefings', { cliente_id: c.d.id, categorias: ['sites'], chave_criacao: `t${sufixo}h${i}hhhhhhhhhhhhhh` })));
+  assert.ok(rs.every(r => r.s === 409), JSON.stringify(rs.map(r => r.s)));
+  assert.equal(await contar(), 1);
+  // Cliente sem rascunho: 6 pedidos simultâneos com chaves diferentes criam só 1 (verificação e gravação atômicas).
+  const c2 = await adm.post('/api/admin/clientes', { nome: `Cliente Simultaneo ${sufixo}`, email: `sim-${sufixo}@teste.com` });
+  const rs2 = await Promise.all(Array.from({ length: 6 }, (_, i) => adm.post('/api/admin/briefings', { cliente_id: c2.d.id, categorias: ['landing'], chave_criacao: `t${sufixo}i${i}iiiiiiiiiiiiii` })));
+  assert.equal(rs2.filter(r => r.s === 201).length, 1, JSON.stringify(rs2.map(r => r.s)));
+  assert.equal((await adm.get(`/api/admin/clientes/${c2.d.id}`)).d.briefings.length, 1);
+  // Serviço diferente: permitido. Mesmo serviço confirmado ("Criar outro mesmo assim"): permitido.
+  assert.equal((await adm.post('/api/admin/briefings', { cliente_id: c.d.id, categorias: ['identidade'], chave_criacao: `t${sufixo}j1jjjjjjjjjjjjjj` })).s, 201);
+  assert.equal((await adm.post('/api/admin/briefings', { cliente_id: c.d.id, categorias: ['sites'], chave_criacao: `t${sufixo}j2jjjjjjjjjjjjjj`, criar_outro: true })).s, 201);
+  assert.equal(await contar(), 3);
+  // Arquivado deixa de ser rascunho: um novo de Sites é criado sem aviso.
+  const c3 = await adm.post('/api/admin/clientes', { nome: `Cliente Enviado ${sufixo}` });
+  const b3 = await adm.post('/api/admin/briefings', { cliente_id: c3.d.id, categorias: ['sites'] });
+  await adm.put(`/api/admin/briefings/${b3.d.id}/status`, { status: 'arquivado' });
+  assert.equal((await adm.post('/api/admin/briefings', { cliente_id: c3.d.id, categorias: ['sites'] })).s, 201);
+  // Área do cliente: mesmo aviso, com opção de continuar o existente.
+  const cli = sessao(); await cli.entrar(`eq-cli-${sufixo}@teste.com`, { nome: 'Cli Eq', consentimento: true });
+  const p1 = await cli.post('/api/cliente/briefings', { categorias: ['sites'], chave_criacao: `t${sufixo}k1kkkkkkkkkkkkkk` });
+  assert.equal(p1.s, 201);
+  const p2 = await cli.post('/api/cliente/briefings', { categorias: ['sites'], chave_criacao: `t${sufixo}k2kkkkkkkkkkkkkk` });
+  assert.equal(p2.s, 409); assert.equal(p2.d.equivalente.id, p1.d.id); assert.match(p2.d.erro, /Você já tem/);
 });

@@ -85,7 +85,7 @@ export function fimPedido(nome) { try { sessionStorage.removeItem(`jl-pedido-${n
 
 /* ---------- API ---------- */
 export class ErroApi extends Error {
-  constructor(status, d) { super(d?.erro || 'Erro inesperado.'); this.status = status; this.campos = d?.campos || {}; this.parecido = d?.parecido || null; }
+  constructor(status, d) { super(d?.erro || 'Erro inesperado.'); this.status = status; this.campos = d?.campos || {}; this.parecido = d?.parecido || null; this.equivalente = d?.equivalente || null; }
 }
 export async function api(metodo, caminho, corpo) {
   const op = { method: metodo, headers: { 'x-jl': '1' }, credentials: 'same-origin' };

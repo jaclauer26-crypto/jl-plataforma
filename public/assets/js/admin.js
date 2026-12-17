@@ -335,7 +335,23 @@ async function novoBriefing() {
     else body.novo_cliente = { nome: $('#n-nome').value, empresa: $('#n-empresa').value, email: $('#n-email').value, whatsapp: $('#n-whats').value, ficticio: $('#n-fic').checked };
     body.chave_criacao = chavePedido('novo-briefing', body);
     try {
-      const r = await api('POST', '/admin/briefings', body);
+      let r;
+      try { r = await api('POST', '/admin/briefings', body); }
+      catch (er) {
+        if (er.status !== 409 || !er.equivalente) throw er;
+        // Já existe briefing em preenchimento com o mesmo serviço: oferece abrir o existente em vez de criar outro.
+        const eq = er.equivalente;
+        const escolha = await dialogo(`<h2>Briefing já em preenchimento</h2><p>${esc(er.message)} Criado ${esc(quando(eq.criado_em))}.</p>
+          <p class="nota">Para não duplicar, abra o existente${depois === 'link' ? ' e gere o link a partir dele' : ''}. Se for mesmo um projeto diferente, crie outro.</p>
+          <div class="dialogo-acoes"><button class="btn btn-ter" value="nao">Cancelar</button><button class="btn btn-sec" value="criar"><span>Criar outro mesmo assim</span></button><button class="btn btn-pri" value="abrir" autofocus><span>Abrir briefing existente</span></button></div>`);
+        if (escolha === 'abrir') {
+          fimPedido('novo-briefing'); marcarSujo(false);
+          if (depois === 'link') { try { await mostrarLink(await api('POST', `/admin/briefings/${eq.id}/link`, {}), 'Link para o cliente preencher', 'Link do briefing que já estava em preenchimento. Uso único, vale por 7 dias.'); } catch (e2) { aviso(e2.message, 'erro'); } }
+          location.hash = `#/briefing/${eq.id}`; return;
+        }
+        if (escolha !== 'criar') return;
+        r = await api('POST', '/admin/briefings', { ...body, criar_outro: true });
+      }
       fimPedido('novo-briefing'); marcarSujo(false); catCache = null;
       if (depois === 'link') {
         try { await mostrarLink(await api('POST', `/admin/briefings/${r.id}/link`, {}), 'Link para o cliente preencher', 'Envie este link ao cliente (WhatsApp ou e-mail). Uso único, vale por 7 dias; o cliente aceita a política de privacidade ao entrar.'); }
