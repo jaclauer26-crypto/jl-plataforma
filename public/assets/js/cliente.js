@@ -1,5 +1,5 @@
 // Área do cliente: entrada, acesso por link, projetos, escolha de serviços, briefing em etapas e meus dados.
-import { $, $$, esc, api, chavePedido, fimPedido, aviso, mostrarErros, confirmar, data, dataHora, roteador, telaEntrar, baixarJson, marcarAmbiente, desenharMarca, acompanharLargura, btn, I, iniciais, reduzMovimento } from './ui.js';
+import { $, $$, esc, api, chavePedido, fimPedido, aviso, mostrarErros, confirmar, dialogo, data, dataHora, roteador, telaEntrar, baixarJson, marcarAmbiente, desenharMarca, acompanharLargura, btn, I, iniciais, reduzMovimento } from './ui.js';
 import { montarEtapas, avaliarCondicao, validarResposta } from './nucleo.js';
 import { campo, lerCampo, formatar } from './formulario.js';
 
@@ -129,7 +129,19 @@ async function novo() {
     if (!categorias.length) return aviso('Selecione pelo menos um serviço.', 'erro');
     criando = true;
     const b = e.submitter; if (b) b.disabled = true;
-    try { const r = await api('POST', '/cliente/briefings', { categorias, chave_criacao: chavePedido('novo-briefing', { categorias }) }); fimPedido('novo-briefing'); location.hash = `#/briefing/${r.id}`; } catch (er) { criando = false; aviso(er.message, 'erro'); if (b) b.disabled = false; }
+    try {
+      const pedido = { categorias, chave_criacao: chavePedido('novo-briefing', { categorias }) };
+      let r;
+      try { r = await api('POST', '/cliente/briefings', pedido); }
+      catch (er) {
+        if (er.status !== 409 || !er.equivalente) throw er;
+        const escolha = await dialogo(`<h2>Você já começou este briefing</h2><p>${esc(er.message)} Suas respostas estão guardadas.</p>
+          <div class="dialogo-acoes"><button class="btn btn-ter" value="criar">Começar outro</button><button class="btn btn-pri" value="abrir" autofocus><span>Continuar o existente</span></button></div>`);
+        if (escolha === 'abrir') { fimPedido('novo-briefing'); location.hash = `#/briefing/${er.equivalente.id}`; return; }
+        if (escolha !== 'criar') { criando = false; if (b) b.disabled = false; return; }
+        r = await api('POST', '/cliente/briefings', { ...pedido, criar_outro: true });
+      }
+      fimPedido('novo-briefing'); location.hash = `#/briefing/${r.id}`; } catch (er) { criando = false; aviso(er.message, 'erro'); if (b) b.disabled = false; }
   });
 }
 

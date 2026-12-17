@@ -35,6 +35,25 @@ const chaveIdem = (v: unknown) => { const s = String(v ?? ''); return /^[A-Za-z0
 const violouUnico = (e: unknown) => /UNIQUE constraint failed/i.test(String((e as any)?.message ?? e)) || /UNIQUE constraint failed/i.test(String((e as any)?.cause?.message ?? ''));
 const briefingPorChave = async (c: C, chave: string | null) => chave ? await c.env.DB.prepare('SELECT id, cliente_id FROM briefings WHERE chave_criacao = ?').bind(chave).first() as any : null;
 
+// Rascunho equivalente: o mesmo cliente já tem briefing em preenchimento com pelo menos um dos mesmos serviços.
+// A verificação e a gravação acontecem no MESMO comando do banco: dois pedidos simultâneos não passam juntos.
+async function inserirBriefing(c: C, b: { id: string; cliente: string; versao: string; cats: string[]; origem: string; por: string | null; chave: string | null; t: string }, criarOutro: boolean) {
+  const r = await c.env.DB.prepare(`INSERT INTO briefings (id, cliente_id, versao_id, categorias, origem, criado_por, chave_criacao, criado_em, atualizado_em)
+    SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8 WHERE ?9 = 1 OR NOT EXISTS (
+      SELECT 1 FROM briefings x, json_each(x.categorias) j WHERE x.cliente_id = ?2 AND x.status = 'rascunho' AND x.excluido_em IS NULL AND j.value IN (SELECT value FROM json_each(?4)))`)
+    .bind(b.id, b.cliente, b.versao, JSON.stringify(b.cats), b.origem, b.por, b.chave, b.t, criarOutro ? 1 : 0).run();
+  return (r.meta?.changes ?? 0) > 0;
+}
+async function avisoEquivalente(c: C, clienteId: string, cats: string[], paraCliente: boolean) {
+  const x: any = await c.env.DB.prepare(`SELECT id, categorias, criado_em, origem FROM briefings b WHERE cliente_id = ?1 AND status = 'rascunho' AND excluido_em IS NULL
+    AND EXISTS (SELECT 1 FROM json_each(b.categorias) j WHERE j.value IN (SELECT value FROM json_each(?2))) ORDER BY criado_em DESC LIMIT 1`).bind(clienteId, JSON.stringify(cats)).first();
+  if (!x) return null;
+  const nomes = new Map(((await c.env.DB.prepare('SELECT slug, nome FROM categorias').all()).results as any[]).map(r => [r.slug, r.nome]));
+  const comuns = (json(x.categorias, []) as string[]).filter(s => cats.includes(s)).map(s => nomes.get(s) || s).join(', ');
+  return c.json({ erro: paraCliente ? `Você já tem um briefing de ${comuns} em preenchimento.` : `Este cliente já tem um briefing de ${comuns} em preenchimento.`,
+    equivalente: { id: x.id, categorias: json(x.categorias, []), criado_em: x.criado_em, servicos: comuns } }, 409);
+}
+
 const conf = async (c: C) => Object.fromEntries(((await c.env.DB.prepare('SELECT chave, valor FROM configuracoes').all()).results as any[]).map(r => [r.chave, json(r.valor)]));
 
 /* ---------- Autenticação ---------- */
@@ -118,14 +137,19 @@ cli.post('/briefings', async c => {
   if (abertos.n >= 5) falha(400, 'Você já tem 5 briefings em preenchimento. Conclua ou fale com o estúdio.');
   const v = await versaoAtual(c);
   const id = novoId('brf'), t = agora();
+  let gravou = false;
   try {
-    await c.env.DB.prepare('INSERT INTO briefings (id, cliente_id, versao_id, categorias, chave_criacao, criado_em, atualizado_em) VALUES (?,?,?,?,?,?,?)')
-      .bind(id, dono, v.id, JSON.stringify(cats), chave, t, t).run();
+    gravou = await inserirBriefing(c, { id, cliente: String(dono), versao: v.id, cats: cats as string[], origem: 'cliente', por: null, chave, t }, b.criar_outro === true);
   } catch (e) {
     // Dois pedidos iguais chegaram juntos: o banco aceitou só um. Devolve o que ficou.
     const outro = violouUnico(e) ? await briefingPorChave(c, chave) : null;
     if (outro && outro.cliente_id === dono) return c.json({ id: outro.id, repetido: true }, 200);
     throw e;
+  }
+  if (!gravou) {
+    const outro = await briefingPorChave(c, chave); // pedido repetido que chegou junto: devolve o mesmo
+    if (outro && outro.cliente_id === dono) return c.json({ id: outro.id, repetido: true }, 200);
+    return (await avisoEquivalente(c, String(dono), cats as string[], true)) ?? falha(409, 'Não foi possível criar agora. Tente de novo.');
   }
   // Pré-preenche dados de contato já conhecidos (evita perguntar de novo).
   const cl: any = await c.env.DB.prepare('SELECT nome, email, whatsapp, empresa, segmento FROM clientes WHERE id = ?').bind(c.get('usuario').cliente_id).first();
@@ -586,13 +610,18 @@ adm.post('/briefings', async c => {
   if (!cl) falha(400, 'Escolha um cliente.', { cliente_id: 'Escolha um cliente ou cadastre um novo.' });
   const v = await versaoAtual(c);
   const id = novoId('brf'), t = agora();
+  let gravou = false;
   try {
-    await c.env.DB.prepare("INSERT INTO briefings (id, cliente_id, versao_id, categorias, origem, criado_por, chave_criacao, criado_em, atualizado_em) VALUES (?,?,?,?,'admin',?,?,?,?)")
-      .bind(id, cl.id, v.id, JSON.stringify(cats), c.get('usuario').id, chave, t, t).run();
+    gravou = await inserirBriefing(c, { id, cliente: cl.id, versao: v.id, cats, origem: 'admin', por: c.get('usuario').id, chave, t }, d.criar_outro === true);
   } catch (e) {
     const outro = violouUnico(e) ? await briefingPorChave(c, chave) : null;
     if (outro) return c.json({ id: outro.id, cliente_id: outro.cliente_id, repetido: true }, 200);
     throw e;
+  }
+  if (!gravou) {
+    const outro = await briefingPorChave(c, chave);
+    if (outro) return c.json({ id: outro.id, cliente_id: outro.cliente_id, repetido: true }, 200);
+    return (await avisoEquivalente(c, cl.id, cats, false)) ?? falha(409, 'Não foi possível criar agora. Tente de novo.');
   }
   const pre: Record<string, unknown> = { 'geral.nome': cl.nome, 'geral.email': cl.email, 'geral.whatsapp': cl.whatsapp, 'geral.empresa': cl.empresa, 'geral.segmento': cl.segmento };
   const lote = Object.entries(pre).filter(([, val]) => !vazio(val)).map(([k, val]) => c.env.DB.prepare('INSERT INTO respostas (briefing_id, chave, valor, atualizado_em) VALUES (?,?,?,?)').bind(id, k, JSON.stringify(val), t));
