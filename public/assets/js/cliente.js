@@ -20,7 +20,7 @@ function casca(rota) {
       <nav class="barra-abas cli-abas" aria-label="Principal">${NAV.map(([r, n, ic]) => `<a href="#/${r}" data-rota="${r}">${ic}<span>${n.replace('Novo briefing', 'Novo').replace('Meus projetos', 'Projetos')}</span></a>`).join('')}
         <button type="button" data-sair>${I.sair}<span>Sair</span></button></nav>
     </div>`;
-    desenharMarca($('#topo'), 'adm', { revelar: primeira, href: '#/inicio' }); primeira = false;
+    desenharMarca($('#topo', app), 'adm', { revelar: primeira, href: '#/inicio' }); primeira = false;
     app.addEventListener('click', e => { if (e.target.closest('[data-sair]')) sair(); });
   }
   $$('[data-rota]', app).forEach(a => (a.dataset.rota === rota ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
