@@ -6,6 +6,12 @@ A checklist da V01.1 para validação está no documento "Entrega V01.1" (seçã
 - [x] 8 regras + 14 API V01 + 14 API V01.1, todos passando; TypeScript sem erros.
 - [x] Todas as telas do painel e da área do cliente no Chromium a 1440 px e iPhone emulado a 375, 390, 393 e 430 px: sem erros de console, sem rolagem lateral, marca inteira.
 
+## V01.1 · iPhone sem ampliação (PR #9, 22/12/2026)
+- [x] Automáticos: `npm test`, `test:api`, `test:v011`, `tsc`.
+- [x] Simulação iPhone 15 Pro: campos de entrada, código, painel e briefing com ≥16 px; código 24 px; sem rolagem lateral.
+- [x] Computador 1440×900: campos 15 px, telas iguais às anteriores.
+- [ ] iPhone físico (Safari): entrar pelo e-mail e código, ver que a tela não amplia, avatar e cartões inteiros, menu inferior com ícones e rótulos; zoom com dois dedos continua funcionando.
+
 # V01
 
 Marque cada item em notebook, iPad, iPhone e Android. Dados de teste apenas, nunca dados reais de clientes.
