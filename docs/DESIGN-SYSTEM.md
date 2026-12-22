@@ -50,6 +50,7 @@ Contraste: texto marfim sobre grafite passa AA; vermelho nunca é usado para tex
 - Margens `--gut`/`--gut-d` respeitam as bordas do iPhone (`env(safe-area-inset-*)`); `100dvh` para a barra do Safari.
 - Ao mudar a largura (girar), só o cabeçalho é redesenhado (`acompanharLargura`); formulários não são tocados.
 - Validado em 375, 390, 393 e 430 px e no computador a 1440 px.
+- Campos (`input`, `select`, `textarea`) com 16 px no celular e em telas de toque (`@media (max-width: 760px), (pointer: coarse)`); o código de 6 dígitos continua 24 px. Abaixo de 16 px o Safari do iPhone amplia a página ao tocar no campo e a ampliação continua após o login (tela mais larga, menu inferior cortado). Computador com mouse continua 15 px. O zoom manual não é bloqueado (sem `maximum-scale`/`user-scalable=no`), por acessibilidade. (PR #9, 22/12/2026)
 
 ## Regras
 1. Não alterar a logomarca. 2. Vermelho só em detalhes. 3. Uma ação principal por tela. 4. Toda ação destrutiva pede confirmação com `perigo: true`. 5. Nada de cor ou tamanho fixo fora dos tokens.

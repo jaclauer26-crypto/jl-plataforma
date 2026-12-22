@@ -621,6 +621,12 @@ dialog.dialogo.largo { width: min(760px, calc(100vw - 32px)); }
 }
 
 /* ---------- Acessibilidade: reduzir movimento ---------- */
+/* iPhone/iPad: o Safari amplia a página ao tocar num campo com letra menor que 16px, e a ampliação
+   continua depois de entrar (página mais larga que a tela, menu inferior cortado). 16px nos campos evita isso. */
+@media (max-width: 760px), (pointer: coarse) {
+  input:where(:not([type=checkbox], [type=radio], [type=range])), select, textarea { font-size: 16px !important; }
+  .codigo input { font-size: 24px !important; }
+}
 @media (prefers-reduced-motion: reduce) {
   .fios.desenha .b1, .fios.desenha .b2, .fios.desenha .b3, .fios.desenha .vm { animation: none; stroke-dashoffset: 0; }
   .fios.desenha .luz { animation: none; opacity: 0; }
