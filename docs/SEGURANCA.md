@@ -20,8 +20,8 @@
 | Sessões e alertas (V01.1) | Lista de sessões com encerramento; cliente na lixeira perde as sessões; notificação após limite de pedidos e 5 códigos errados. | Testes V01.1 |
 | Restauração segura (V01.1) | Validação do arquivo (formato, obrigatórios, duplicados, vínculos), confirmação digitada, cópia preventiva automática, operação atômica e conferência de contagens. | Teste em banco isolado |
 
-## Homologação V01.1 (até 31/12/2026)
-- A pedido da Jacque, no ambiente de teste a administração entra com o código exibido na tela (sem a chave). Quem souber o endereço e o e-mail da administração consegue entrar no painel de teste. Por isso: só dados fictícios. Desliga sozinho em 01/01/2027 (`ADMIN_CODIGO_NA_TELA_ATE` no wrangler.toml). Nunca vale em produção.
+## Homologação V01.1 (até 31/01/2027)
+- A pedido da Jacque, no ambiente de teste a administração entra com o código exibido na tela (sem a chave). Quem souber o endereço e o e-mail da administração consegue entrar no painel de teste. Por isso: só dados fictícios. Prorrogado a pedido da Jacque em 23/12/2026: vale até 31/01/2027, 23h59 de Brasília, e desliga sozinho em 01/02/2027 (`ADMIN_CODIGO_NA_TELA_ATE` no wrangler.toml). A escolha do e-mail de login fica para janeiro. Nunca vale em produção.
 
 ## Pendências conhecidas (antes de produção)
 - Contratar ou ativar envio de e-mail (sem ele, produção não permite login de clientes).

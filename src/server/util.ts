@@ -80,4 +80,5 @@ export async function notificar(db: D1Database, tipo: string, titulo: string, te
 // Período de homologação: a administração entra com o código exibido na tela, como o cliente de teste.
 // Só no ambiente de teste, sem provedor de e-mail, e desliga sozinho depois da data definida no wrangler.toml.
 export const adminCodigoNaTela = (env: Env) => env.AMBIENTE === 'teste' && !env.RESEND_API_KEY && /^\d{4}-\d{2}-\d{2}$/.test(env.ADMIN_CODIGO_NA_TELA_ATE || '')
-  && new Date().toISOString().slice(0, 10) <= String(env.ADMIN_CODIGO_NA_TELA_ATE);
+  // Data no horário de Brasília (UTC−3): o dia informado vale até 23h59 de Brasília.
+  && new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10) <= String(env.ADMIN_CODIGO_NA_TELA_ATE);

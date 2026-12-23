@@ -10,7 +10,7 @@ AMBIENTE = "teste"
 MOSTRAR_CODIGO = "sim"
 # Homologação V01.1 (pedido da Jacque em 16/12/2026): até esta data a administração também vê o código na tela,
 # sem a chave CHAVE_ADMIN_TESTE. Desliga sozinho depois. Para desligar antes, apague esta linha.
-ADMIN_CODIGO_NA_TELA_ATE = "2026-12-31"
+ADMIN_CODIGO_NA_TELA_ATE = "2027-01-31"
 # ADMIN_EMAILS (e-mails da administração) fica como segredo no painel da Cloudflare, fora do repositório.
 
 [[d1_databases]]
